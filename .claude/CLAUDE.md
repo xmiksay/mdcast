@@ -11,7 +11,7 @@ that first if you need the *why*. This file is the operational summary.
 Cargo workspace with three members. The root `Cargo.toml` is **both** the
 `[workspace]` root and the `mdcast` `[package]` — `src/`, `tests/`,
 `embedded/` and `examples/` never moved. Shared metadata (version, edition,
-license, authors, repository, homepage) lives in `[workspace.package]` and
+license, authors, repository) lives in `[workspace.package]` and
 all three crates inherit it, so they release in lockstep.
 
 Engine dependencies stay gated behind Cargo features inside `mdcast` — the
