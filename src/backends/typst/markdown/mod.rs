@@ -76,10 +76,18 @@ fn render_events(
             // keeps its paragraph break instead of fusing the paragraphs.
             Event::End(TagEnd::Paragraph) => push_str(&mut out, &mut stack, "\n\n"),
 
-            Event::Start(Tag::Emphasis) => push_char(&mut out, &mut stack, '_'),
-            Event::End(TagEnd::Emphasis) => push_char(&mut out, &mut stack, '_'),
-            Event::Start(Tag::Strong) => push_char(&mut out, &mut stack, '*'),
-            Event::End(TagEnd::Strong) => push_char(&mut out, &mut stack, '*'),
+            // Function form, never the `_…_` / `*…*` shorthand: typst
+            // ignores the shorthand inside a word, so CommonMark's intraword
+            // `a*b*c` printed its markers literally (issue #110).
+            Event::Start(Tag::Emphasis | Tag::Strong) => stack.push(String::new()),
+            Event::End(TagEnd::Emphasis) => {
+                let body = stack.pop().unwrap_or_default();
+                push_call(&mut out, &mut stack, &format!("#emph[{body}]"));
+            }
+            Event::End(TagEnd::Strong) => {
+                let body = stack.pop().unwrap_or_default();
+                push_call(&mut out, &mut stack, &format!("#strong[{body}]"));
+            }
 
             // Lists (issue #105): an ordered list's items get explicit
             // `N. ` markers counted from the markdown start number, so a
@@ -280,7 +288,7 @@ fn push_str(out: &mut String, stack: &mut [String], s: &str) {
 }
 
 /// Writes an inline embedded-code expression (`#raw(..)`, `#link(..)[..]`,
-/// `#footnote[..]`, `#image(..)`) followed by an explicit `;` terminator
+/// `#footnote[..]`, `#image(..)`, `#emph[..]`, `#strong[..]`) followed by an explicit `;` terminator
 /// (issue #104). Without it typst keeps parsing whatever markup follows as
 /// part of the expression: a directly following `;` is swallowed as the
 /// terminator, `(` / `[` continue it as call arguments / a trailing content
@@ -325,11 +333,12 @@ fn heading_depth(level: HeadingLevel) -> usize {
     }
 }
 
-/// Escape characters that have special meaning in Typst markup. `_` and `*`
-/// are escaped here because this only ever runs over literal `Event::Text`
-/// content — the emphasis/strong markers the converter itself emits go
-/// through `push_char` directly and never pass through this function, so
-/// escaping them here can't defang intentional emphasis. `[` / `]` are
+/// Escape characters that have special meaning in Typst markup. This only
+/// ever runs over literal `Event::Text` content, so escaping `_` / `*` can't
+/// defang intentional emphasis (emitted as `#emph[..]` / `#strong[..]`).
+/// `~` is a non-breaking space and `/` would open a `//` / `/*` comment that
+/// silently drops the rest of the text (issue #109); a backtick opens raw
+/// text. `[` / `]` are
 /// escaped because table cells (and link text) wrap their content in a
 /// `[...]` literal — an unescaped bracket there would unbalance the enclosing
 /// content block instead of rendering as a literal character.
@@ -337,7 +346,7 @@ fn escape_typst_inline(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     for c in s.chars() {
         match c {
-            '#' | '@' | '<' | '>' | '$' | '\\' | '[' | ']' | '_' | '*' => {
+            '#' | '@' | '<' | '>' | '$' | '\\' | '[' | ']' | '_' | '*' | '~' | '/' | '`' => {
                 out.push('\\');
                 out.push(c);
             }
@@ -362,5 +371,7 @@ pub(super) fn typst_string(s: &str) -> String {
     out
 }
 
+#[cfg(test)]
+mod escape_tests;
 #[cfg(test)]
 mod tests;

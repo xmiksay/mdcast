@@ -96,7 +96,7 @@ fn reference_style_link_resolves_via_reference_map() {
 fn link_text_supports_emphasis_and_escaping() {
     let md = "[**bold** text](https://example.com)\n";
     let out = md_to_typst(md, &BTreeMap::new());
-    assert!(out.contains(r#"#link("https://example.com")[*bold* text]"#));
+    assert!(out.contains(r#"#link("https://example.com")[#strong[bold]; text]"#));
 }
 
 #[test]
@@ -110,7 +110,8 @@ fn link_inside_table_cell_stays_scoped_to_the_cell() {
 fn autolink_renders_as_typst_link() {
     let md = "<https://example.com>\n";
     let out = md_to_typst(md, &BTreeMap::new());
-    assert!(out.contains(r#"#link("https://example.com")[https://example.com]"#));
+    // The display text's `/` is escaped like any prose `/` (issue #109).
+    assert!(out.contains(r#"#link("https://example.com")[https:\/\/example.com]"#));
 }
 
 #[test]
@@ -204,13 +205,13 @@ fn link_footnote_and_image_calls_are_terminated() {
 /// Compiles `md_to_typst`'s output in-process and returns the laid-out
 /// text with all whitespace removed (typst splits runs into separate
 /// `TextItem`s, and inter-item spacing is not text).
-fn rendered_text(md: &str) -> String {
+pub(super) fn rendered_text(md: &str) -> String {
     rendered_runs(md).concat().split_whitespace().collect()
 }
 
 /// Every shaped text run of `md`'s compiled output, in frame order, with
 /// whitespace intact (so a code line's leading indentation stays visible).
-fn rendered_runs(md: &str) -> Vec<String> {
+pub(super) fn rendered_runs(md: &str) -> Vec<String> {
     use typst::layout::{Frame, FrameItem, PagedDocument};
     use typst_as_lib::TypstEngine;
 

@@ -22,8 +22,9 @@ pub(super) fn push_item(out: &mut String, marker: &str, body: &str) {
 }
 
 /// Appends already-escaped prose `text` to `buf`, defusing a typst block
-/// marker it would otherwise form at the start of a line: `- `, `+ `, `/ `,
-/// `= ` (any `=` run) and `N. `. Markdown text can only begin with one of
+/// marker it would otherwise form at the start of a line: `- `, `+ `,
+/// `= ` (any `=` run) and `N. ` (`/ ` needs nothing: prose `/` is always
+/// escaped by `escape_typst_inline`). Markdown text can only begin with one of
 /// these when the author escaped it (`\- x`, `1\. x`), after a hard break, or
 /// as the text of a list item (`- \- x`) — in each case typst would read it
 /// as a list / heading / term instead of literal text. pulldown-cmark splits
@@ -40,7 +41,7 @@ pub(super) fn push_text(buf: &mut String, text: &str) {
         let first = text.chars().next();
         let ends_marker = match first {
             Some('=') => marker_end(rest),
-            Some('-' | '+' | '/') => marker_end(&text[1..]),
+            Some('-' | '+') => marker_end(&text[1..]),
             _ => false,
         };
         if ends_marker {

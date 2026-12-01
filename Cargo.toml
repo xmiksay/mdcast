@@ -12,7 +12,6 @@ edition = "2024"
 license = "MIT OR Apache-2.0"
 authors = ["Martin Miksanik <miksanik@gmail.com>"]
 repository = "https://github.com/xmiksay/mdcast"
-homepage = "https://github.com/xmiksay/mdcast"
 
 [workspace.dependencies]
 mdcast-api = { version = "0.5.0", path = "mdcast-api" }
@@ -25,7 +24,6 @@ edition.workspace = true
 license.workspace = true
 authors.workspace = true
 repository.workspace = true
-homepage.workspace = true
 description = "Markdown → DOCX/ODT/PDF/PPTX/HTML-reveal with per-page layout templates, powered by pandoc and typst"
 readme = "README.md"
 documentation = "https://docs.rs/mdcast"
@@ -111,7 +109,7 @@ clap = { version = "4", features = ["derive"] }
 futures = "0.3"
 lru = { version = "0.18", optional = true }
 mdcast-api = { workspace = true, features = ["toml"] }
-mermaid-svg = { version = "0.7", optional = true }
+mermaid-svg = { version = "0.8", optional = true }
 pulldown-cmark = { version = "0.13", default-features = false }
 qrcode = { version = "0.14", optional = true, default-features = false }
 quick-xml = { version = "0.41", optional = true }

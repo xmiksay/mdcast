@@ -11,7 +11,7 @@ that first if you need the *why*. This file is the operational summary.
 Cargo workspace with three members. The root `Cargo.toml` is **both** the
 `[workspace]` root and the `mdcast` `[package]` — `src/`, `tests/`,
 `embedded/` and `examples/` never moved. Shared metadata (version, edition,
-license, authors, repository, homepage) lives in `[workspace.package]` and
+license, authors, repository) lives in `[workspace.package]` and
 all three crates inherit it, so they release in lockstep.
 
 Engine dependencies stay gated behind Cargo features inside `mdcast` — the
@@ -100,7 +100,8 @@ src/
 │     ├─ markdown/      md_to_typst() — markdown → Typst-markup conversion
 │     │  ├─ mod.rs      render_events() state machine + inline helpers
 │     │  ├─ tests.rs    unit tests for md_to_typst()
-│     │  ├─ markers.rs  push_item() (list item + continuation indent) / push_text() (escapes line-start `- `/`+ `/`/ `/`= `/`N. ` in literal text)
+│     │  ├─ escape_tests.rs  compiled tests for prose escaping (`~`, `/`, `` ` ``) and #emph/#strong (issues #109, #110)
+│     │  ├─ markers.rs  push_item() (list item + continuation indent) / push_text() (escapes line-start `- `/`+ `/`= `/`N. ` in literal text; `/` is always escaped upstream)
 │     │  └─ table.rs    TableBuilder — `#table(...)` projection for GFM tables
 │     ├─ context.rs     build_context_source() — DocMeta/BrandSpec/assets → `/context.typ`
 │     └─ template.rs    TemplateDoc + render_template()/render_template_html() (Library-default) and render_template_with()/render_template_html_with() (explicit TypstCompiler) — user template + data → PDF/HTML, no markdown
@@ -651,10 +652,12 @@ let artifact = client.render(request::markdown(md, Target::Pdf), &bundle).await?
   `#footnote[...]` and dropping the (now-redundant) definition sites.
   Requires `Options::ENABLE_FOOTNOTES` on the pulldown parser. Prose text runs
   escape `_` and `*` (along with `#`, `@`, `<`, `>`, `$`, `\`, `[`, `]`) so
-  literal identifiers like `snake_case_name` don't pick up phantom emphasis —
-  this is safe because the emphasis/strong markers the converter itself
-  emits go straight through `push_char`, never through the text-escaping
-  path.
+  literal identifiers like `snake_case_name` don't pick up phantom emphasis,
+  plus `~` (non-breaking space), `/` (`//` / `/*` would open a comment and
+  silently drop text) and `` ` `` (raw) — issue #109. Emphasis/strong are
+  emitted in function form, `#emph[..];` / `#strong[..];` (through the
+  capture stack + `push_call`), never the `_…_` / `*…*` shorthand, which
+  typst ignores inside a word (`a*b*c`, issue #110).
 - DOCX/ODT honour a class as a paragraph-style name only (typographic
   projection). Spatial layout — multi-column, image positioning — would need a
   template-injection backend; documented in `PROJECT_PLAN.md` §10.
