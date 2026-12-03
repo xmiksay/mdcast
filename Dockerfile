@@ -15,7 +15,8 @@
 # runs unchanged with a read-only root filesystem and a size-limited emptyDir
 # (or tmpfs) mounted at /tmp — see README's "Running in Kubernetes".
 
-FROM rust:1.97-bookworm AS build
+# Keep in step with rust-toolchain.toml (not copied into the build context).
+FROM rust:1.100.1-bookworm AS build
 WORKDIR /app
 COPY Cargo.toml Cargo.lock ./
 COPY mdcast-api/ mdcast-api/

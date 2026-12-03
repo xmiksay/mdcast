@@ -334,6 +334,12 @@ tests and never invokes an engine. The pandoc-backed smoke tests skip
 gracefully (not `#[ignore]`) when `pandoc` isn't on `PATH`, so `cargo test`
 stays green with or without it installed locally.
 
+The Rust toolchain is pinned in `rust-toolchain.toml` (rustfmt + clippy):
+local `cargo`, CI and `release.yml` (`rustup toolchain install`, which reads
+that file) all run the same compiler and clippy, so a local `make lint`
+predicts CI. The `Dockerfile`'s `rust:` build image does not see the file —
+bump both together.
+
 `.github/workflows/ci.yml` has two jobs, tuned so no commit is fully
 compiled/tested more than twice end-to-end (once on its PR, once on merge —
 issue #68): `test` runs `make lint`, `make check-all`, `make test`,

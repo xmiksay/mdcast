@@ -1,0 +1,7 @@
+# Pinned so a new stable release can't break `make lint` in CI with no code
+# change. CI installs exactly this (`rustup toolchain install` reads this
+# file); bump it deliberately together with the Dockerfile's `rust:` image.
+[toolchain]
+channel = "1.100.1"
+components = ["rustfmt", "clippy"]
+profile = "minimal"
