@@ -119,6 +119,7 @@ src/
    ├─ error.rs          ApiError → status + ErrorResponse; json_body(); render_failed(expose) (opt-in diagnostics `detail`, capped at 100 entries / 64 KiB + `… N more`; a `SpawnError` in the chain → Internal, not RenderFailed); Overloaded → 503 + Retry-After; internal detail → log only (tests in error_tests.rs)
    ├─ render_gate.rs    RenderGate — global render semaphore + queue timeout + bounded queue (`MDCAST_RENDER_QUEUE_MAX`, full → immediate 503) (issue #96), held by both render routes after validation/manifest resolution
    ├─ pandoc.rs          probe_pandoc() — startup `pandoc --version` check, feeds GET /v1/capabilities (issue #81)
+   ├─ editor/           the live editor's static frontend (issue #114), `include_bytes!`d by routes/editor.rs — plain ES modules, no build step: index.html, editor.css, app.js (wiring), store.js (IndexedDB), workspace.js (files, debounced persistence, snapshot digest cache), sha256.js (crypto.subtle + pure-JS fallback), api.js (capabilities, render → 409 → upload → retry once), build.js (request assembly, nearest brand.toml, result/error display), files-ui.js, editor-pane.js (CodeMirror in a shadow root — CSP), toolbar.js, token.js, sample.js; codemirror.min.js is the vendored bundle (`make vendor-codemirror` from tools/codemirror/, exempt from the size cap)
    ├─ blobs/
    │  ├─ store.rs       BlobStore/BlobWriter — in-memory, byte-budgeted, second-chance ("lives") LRU, sha256-verified, pin()/mirror_path() for #72/pandoc
    │  ├─ provider.rs    BlobAssets — AssetManifest-backed AssetProvider; resolve() reports every missing blob; recheck() repeats it after the render-gate wait
@@ -126,6 +127,7 @@ src/
    └─ routes/
       ├─ mod.rs         AppState, router(), /health, artifact_response/content_type
       ├─ landing.rs     GET / — static, unauthenticated HTML landing page (`landing.html`: inline SVG wordmark + CSS, version filled once into a LazyLock; nosniff + strict CSP), takes no render slot (issue #99); router tests in landing_tests.rs
+      ├─ editor.rs      GET /edit + GET /edit/{file} — the editor page and a fixed allow-list of its files (unknown → 404), unauthenticated, same-origin CSP + nosniff + no-cache; a unit test asserts the allow-list matches editor/ exactly; router tests in editor_tests.rs
       ├─ capabilities.rs GET /v1/capabilities — unauthenticated deployment-shape probe (targets/template_formats/generators/max_upload_bytes/version, issue #81; auth_required, issue #113 — passed in from `router` from the same token as the bearer gate)
       ├─ blobs.rs       POST /v1/blobs/check + POST /v1/blobs (multipart, streamed, idempotent)
       ├─ render.rs      POST /v1/render — resolve_brand() (`brand` xor `brand_toml` → 400), resolve_doc()/provider_stack(), the CLI pipeline minus the filesystem
@@ -302,11 +304,12 @@ make test                # cargo test --workspace — default features only; uni
 make test-api-toml       # cargo test -p mdcast-api --features toml (off-by-default BrandSpec::from_toml, issue #80)
 make test-typst-html     # cargo test -p mdcast --features typst-html (off-by-default HTML export, issue #53)
 make test-remote-images  # cargo test -p mdcast --features remote-images (off-by-default http(s) image fetch, issue #54)
-make test-server         # cargo test -p mdcast --features server (+ the server,typst-html bin) — 124 mdcast-server tests; a handful skip gracefully (printed, not failed) without a `typst` binary on PATH (TypstCompiler::Cli, issue #73)
+make test-server         # cargo test -p mdcast --features server (+ the server,typst-html bin) — 130 mdcast-server tests; a handful skip gracefully (printed, not failed) without a `typst` binary on PATH (TypstCompiler::Cli, issue #73)
 make lint                # cargo fmt --all --check + cargo clippy --workspace --all-targets -- -D warnings (+ mdcast-api toml, + typst-html, + remote-images, + server, + server,typst-html)
 make coverage            # cargo llvm-cov → lcov.info + summary (needs cargo-llvm-cov)
 make verify              # lint + check-all + test + test-api-toml + test-typst-html + test-remote-images + test-server — the pre-"done" gate
 make run-server          # MDCAST_TOKEN=dev-token cargo run --bin mdcast-server
+make vendor-codemirror   # npm ci + tools/codemirror/build.mjs (esbuild) → src/bin/mdcast-server/editor/codemirror.min.js + tools/codemirror/LICENSE (bundled packages' MIT notices), both committed, byte-reproducible; the only target needing npm
 ```
 
 Container/deployment: `Dockerfile` builds the `mdcast-server` image (debian
@@ -493,6 +496,8 @@ sees a `200` on its very first request instead of a `409` round trip.
 | Endpoint | Auth | Success | Failure |
 |---|---|---|---|
 | `GET /` | no | `200` HTML landing page | — |
+| `GET /edit` | no | `200` live editor page | — |
+| `GET /edit/{file}` | no | `200` editor JS/CSS (allow-list) | `404` |
 | `GET /health` | no | `200 ok` | — |
 | `GET /v1/capabilities` | no | `200 CapabilitiesResponse` | — |
 | `POST /v1/blobs/check` | if `MDCAST_TOKEN` set | `200 BlobCheckResponse` | `400`/`401`/`413` |
@@ -548,6 +553,25 @@ quotes. The one opt-in exception is `MDCAST_EXPOSE_DIAGNOSTICS`: the
 handlers map a render error through `error::render_failed(expose)`, which
 `downcast_ref`s a `backends::typst::CompileDiagnostics` out of the `anyhow`
 chain into `detail` — typed, never string-parsed in the server.
+
+**Live editor (issue #114).** `/edit` is a browser-only client of the `/v1`
+API: workspace in IndexedDB (path = manifest key), CodeMirror 6, build on
+button/Ctrl+Enter only, sha256 in the browser, the same 409 → upload →
+retry-once flow as `mdcast-client`, nearest `brand.toml` sent as
+`brand_toml`, `.ttf`/`.otf` → `layout_fonts`. Token from
+`auth_required`, kept in `localStorage`, dropped on a `401`. Keystrokes hit
+IndexedDB debounced (`Workspace.edit`/`flush`, flushed before a build, a
+file switch, rename/delete and on `pagehide`); a build snapshots
+`{digest, bytes}` per file so a `409` upload sends exactly what was hashed;
+the digest cache keys on one workspace-wide version clock. No cross-tab
+sync. Results are never rendered inline;
+only PDF gets an Open link (an opened HTML blob would run under the editor
+origin and could read the token); other downloads are retyped
+`application/octet-stream` and image previews are `data:` URLs for the same
+reason. The CSP has no `'unsafe-inline'`, which is
+why CodeMirror is mounted in a shadow root (constructed stylesheets instead
+of an injected `<style>`). Frontend files obey the 400-line cap; only the
+vendored bundle is exempt. No JS test runner — coverage is the router tests.
 
 **Render concurrency (issue #96).** `AppState.render_gate`
 (`render_gate.rs`) is a `tokio::sync::Semaphore`; both render handlers

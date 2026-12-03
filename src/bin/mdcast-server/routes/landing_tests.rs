@@ -33,6 +33,7 @@ async fn landing_page_is_public_html_with_the_version() {
     let body = String::from_utf8(body_bytes(response).await.to_vec()).unwrap();
     assert!(body.starts_with("<!doctype html>"));
     assert!(body.contains(env!("CARGO_PKG_VERSION")));
+    assert!(body.contains(r#"href="/edit""#));
     assert!(body.contains(r#"href="/health""#));
     assert!(body.contains(r#"href="/v1/capabilities""#));
 }
