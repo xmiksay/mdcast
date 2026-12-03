@@ -24,6 +24,7 @@ fn response() -> CapabilitiesResponse {
         generators: vec![Generator::Qr, Generator::Fen, Generator::Pgn],
         max_upload_bytes: 268_435_456,
         version: "0.3.0".to_string(),
+        auth_required: true,
     }
 }
 

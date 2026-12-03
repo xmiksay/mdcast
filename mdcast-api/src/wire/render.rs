@@ -25,6 +25,15 @@ pub struct RenderMarkdownRequest {
     /// `--brand`.
     #[serde(default)]
     pub brand: Option<BrandSpec>,
+    /// Raw `brand.toml` text, parsed by the server with the same parser as
+    /// the CLI's `--brand` — for a caller that has the file but no TOML
+    /// parser (a browser). Mutually exclusive with `brand`: setting both is a
+    /// `400 bad_request`, as is text that does not parse or exceeds 64 KiB.
+    /// A string rather than a parsed value so this crate stays serde-only.
+    /// A server at 0.5.1 or earlier does not know the field and silently renders
+    /// unbranded — there is no capability flag for it.
+    #[serde(default)]
+    pub brand_toml: Option<String>,
     pub target: Target,
     /// Assets this render may reach through the `AssetProvider`: images the
     /// markdown references, layout/font keys named in `options`, an override
@@ -142,6 +151,7 @@ mod tests {
                 ..DocMeta::default()
             },
             brand: Some(BrandSpec::default()),
+            brand_toml: Some("name = \"Acme\"".to_string()),
             target: Target::HtmlReveal,
             assets: manifest(),
             options: RenderOptions {
@@ -171,6 +181,7 @@ mod tests {
         assert_eq!(req.target, Target::PdfPresentation);
         assert_eq!(req.meta, DocMeta::default());
         assert_eq!(req.brand, None);
+        assert_eq!(req.brand_toml, None, "0.5.1 wire compat");
         assert!(req.assets.is_empty());
         assert_eq!(req.options, RenderOptions::default());
     }

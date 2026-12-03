@@ -385,6 +385,9 @@ async fn a_manifest_with_a_bogus_digest_is_a_400() {
 #[path = "template_tests.rs"]
 mod template_tests;
 
+#[path = "brand_toml_tests.rs"]
+mod brand_toml_tests;
+
 #[path = "capabilities_tests.rs"]
 mod capabilities_tests;
 

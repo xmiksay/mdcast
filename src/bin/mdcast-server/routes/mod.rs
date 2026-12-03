@@ -22,7 +22,7 @@
 use std::sync::Arc;
 
 use axum::Router;
-use axum::extract::DefaultBodyLimit;
+use axum::extract::{DefaultBodyLimit, State};
 use axum::http::header::{CONTENT_DISPOSITION, CONTENT_TYPE};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
@@ -89,7 +89,13 @@ pub fn router(state: Arc<AppState>, token: Option<&str>, max_body_bytes: usize) 
     // `route_layer` only wraps routes already registered on the router at
     // the point it's called, not ones added afterward. See `capabilities.rs`
     // for why this endpoint is deliberately unauthenticated.
-    v1 = v1.route("/capabilities", get(capabilities::capabilities));
+    let auth_required = token.is_some();
+    v1 = v1.route(
+        "/capabilities",
+        get(move |State(state): State<Arc<AppState>>| {
+            capabilities::capabilities(state, auth_required)
+        }),
+    );
 
     Router::new()
         .route("/", get(landing::landing))

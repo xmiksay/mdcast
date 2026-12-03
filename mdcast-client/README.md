@@ -42,7 +42,8 @@ That is the whole cold-cache exchange: three requests (`409` → upload →
   mid-render.
 - **`Client::capabilities()`** — ask a server which targets and template
   formats its deployment actually supports (pandoc present? HTML export?)
-  before feature-gating UI.
+  and whether it requires a bearer token (`auth_required`), before
+  feature-gating UI.
 - **Typed errors** — `Unauthorized`, `PayloadTooLarge`, `BlobsStillMissing`,
   `Server { status, code, message }` with the wire `ErrorCode` carried
   through, plus pre-flight bundle validation (`MissingAsset`,

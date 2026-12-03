@@ -30,7 +30,8 @@ mdcast-api/           serde-only shared types + wire protocol; no anyhow/tokio/I
 ├─ src/manifest.rs    AssetManifest — asset key → Digest
 └─ src/wire/
    ├─ mod.rs          protocol overview (manifest → 409 → upload → retry)
-   ├─ render.rs       RenderMarkdownRequest/RenderOptions, RenderTemplateRequest/TemplateFormat
+   ├─ render.rs       RenderMarkdownRequest (+ `brand_toml`: raw text, parsed server-side, issue #113)/RenderOptions, RenderTemplateRequest/TemplateFormat
+   ├─ capabilities.rs CapabilitiesResponse — GET /v1/capabilities body (+ `auth_required`, issue #113)
    ├─ blob.rs         BlobCheckRequest/Response, MissingBlob, MissingBlobsError (the 409 body)
    ├─ generated.rs    GeneratedAsset/GeneratedSpec (non-exhaustive, `kind`-tagged: qr/fen/pgn), QrEcLevel, BoardOptions/BoardTheme, Generator (capabilities)
    └─ error.rs        ErrorResponse + ErrorCode (every other 4xx/5xx: bad_request,
@@ -125,9 +126,11 @@ src/
    └─ routes/
       ├─ mod.rs         AppState, router(), /health, artifact_response/content_type
       ├─ landing.rs     GET / — static, unauthenticated HTML landing page (`landing.html`: inline SVG wordmark + CSS, version filled once into a LazyLock; nosniff + strict CSP), takes no render slot (issue #99); router tests in landing_tests.rs
-      ├─ capabilities.rs GET /v1/capabilities — unauthenticated deployment-shape probe (targets/template_formats/max_upload_bytes/version, issue #81)
+      ├─ capabilities.rs GET /v1/capabilities — unauthenticated deployment-shape probe (targets/template_formats/generators/max_upload_bytes/version, issue #81; auth_required, issue #113 — passed in from `router` from the same token as the bearer gate)
       ├─ blobs.rs       POST /v1/blobs/check + POST /v1/blobs (multipart, streamed, idempotent)
-      ├─ render.rs      POST /v1/render — resolve_doc()/provider_stack(), the CLI pipeline minus the filesystem
+      ├─ render.rs      POST /v1/render — resolve_brand() (`brand` xor `brand_toml` → 400), resolve_doc()/provider_stack(), the CLI pipeline minus the filesystem
+      ├─ render_tests.rs unit tests for resolve_brand()/resolve_doc()/provider_stack()
+      ├─ brand_toml_tests.rs  router tests for `brand_toml` (accepted + applied, invalid → 400, both set → 400)
       ├─ hardening_tests.rs  router tests for the body cap, the render gate (503/queue/what takes no slot) and opt-in diagnostics (library + cli)
       └─ template.rs    POST /v1/render/template — TemplateDoc over the manifest + `generated` entries (MemoryAssets, 400 on bad entry/collision); Html arm needs the `typst-html` build feature in `library` mode, needs nothing extra in `cli` mode (issue #73)
 
@@ -299,7 +302,7 @@ make test                # cargo test --workspace — default features only; uni
 make test-api-toml       # cargo test -p mdcast-api --features toml (off-by-default BrandSpec::from_toml, issue #80)
 make test-typst-html     # cargo test -p mdcast --features typst-html (off-by-default HTML export, issue #53)
 make test-remote-images  # cargo test -p mdcast --features remote-images (off-by-default http(s) image fetch, issue #54)
-make test-server         # cargo test -p mdcast --features server (+ the server,typst-html bin) — 115 mdcast-server tests; a handful skip gracefully (printed, not failed) without a `typst` binary on PATH (TypstCompiler::Cli, issue #73)
+make test-server         # cargo test -p mdcast --features server (+ the server,typst-html bin) — 124 mdcast-server tests; a handful skip gracefully (printed, not failed) without a `typst` binary on PATH (TypstCompiler::Cli, issue #73)
 make lint                # cargo fmt --all --check + cargo clippy --workspace --all-targets -- -D warnings (+ mdcast-api toml, + typst-html, + remote-images, + server, + server,typst-html)
 make coverage            # cargo llvm-cov → lcov.info + summary (needs cargo-llvm-cov)
 make verify              # lint + check-all + test + test-api-toml + test-typst-html + test-remote-images + test-server — the pre-"done" gate
@@ -500,7 +503,8 @@ sees a `200` on its very first request instead of a `409` round trip.
 `GET /v1/capabilities` (issue #81) sits outside the `require_bearer` layer
 entirely — added to the `/v1` router *after* `route_layer` is applied, so it
 is unauthenticated in both modes, same as `/health`. It reports
-`{targets, template_formats, generators, max_upload_bytes, version}`:
+`{targets, template_formats, generators, max_upload_bytes, version,
+auth_required}`:
 `generators` lists `generators::available()` (`["qr", "fen", "pgn"]` in a
 default build — each only when its `qr`/`chess` feature is compiled in);
 `targets`' typst entries (`pdf`, `pdf-presentation`) are always present, the
@@ -509,7 +513,20 @@ pandoc entries (`docx`/`odt`/`pptx`/`html-reveal`) only when
 pandoc_available`, checked once, not per-request); `template_formats`
 includes `html` only when `state.typst_compiler` is `Cli` (the server
 default) or the binary was built with `typst-html`; `max_upload_bytes` echoes `MDCAST_MAX_UPLOAD_BYTES`;
-`version` is `CARGO_PKG_VERSION`.
+`version` is `CARGO_PKG_VERSION`; `auth_required` (issue #113) is
+`token.is_some()`, passed into the route by `routes::router` from the same
+`token` that decides whether `require_bearer` is applied, so it cannot drift
+from the gate (`#[serde(default)]` — `false` from an older server).
+
+`RenderMarkdownRequest.brand_toml` (issue #113) carries raw `brand.toml` text
+for a caller without a TOML parser (a browser); `render.rs::resolve_brand`
+parses it with `mdcast::brand::from_toml` before any blob resolution. A parse
+error is `400 bad_request` echoing the parser's message (the caller's own
+input); text over 64 KiB (`MAX_BRAND_TOML_BYTES`, checked before parsing —
+toml's error echoes the offending line) and `brand` + `brand_toml` both set
+are `400 bad_request` too. Not on
+`RenderTemplateRequest`. `mdcast-api` stays serde-only: the field is a
+`String`.
 
 Protocol: a render request carries an `AssetManifest` (asset key → sha256);
 the whole manifest is checked up front, and a request naming blobs the server

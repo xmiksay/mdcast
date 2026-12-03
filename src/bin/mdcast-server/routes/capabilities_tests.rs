@@ -140,3 +140,16 @@ async fn max_upload_bytes_is_echoed_verbatim() {
 
     assert_eq!(body_json(response).await["max_upload_bytes"], 42);
 }
+
+#[tokio::test]
+async fn auth_required_reports_whether_the_v1_gate_is_applied() {
+    for (token, expected) in [(Some(TOKEN), true), (None, false)] {
+        let state = state(TypstCompiler::Library, false, 1 << 20);
+        let app = router(Arc::new(state), token, 1 << 20);
+
+        let (status, response) = send(&app, get("/v1/capabilities")).await;
+
+        assert_eq!(status, StatusCode::OK, "never gated, token: {token:?}");
+        assert_eq!(body_json(response).await["auth_required"], expected);
+    }
+}
