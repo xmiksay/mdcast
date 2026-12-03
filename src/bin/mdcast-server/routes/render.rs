@@ -35,10 +35,12 @@ pub async fn markdown(
         markdown,
         meta,
         brand,
+        brand_toml,
         target,
         assets,
         options,
     } = json_body(body)?;
+    let brand = resolve_brand(brand, brand_toml)?;
 
     if let Some(depth) = options.toc_depth
         && !(1..=6).contains(&depth)
@@ -75,6 +77,33 @@ pub async fn markdown(
         .map_err(render_failed(state.expose_diagnostics))?;
 
     Ok(artifact_response(content_type(target), artifact))
+}
+
+/// Far above any real `brand.toml`. Checked before parsing because toml's
+/// error echoes the offending line, so an unbounded single-line value would
+/// come back nearly whole in the 400 — and the parse runs on the async worker.
+const MAX_BRAND_TOML_BYTES: usize = 64 * 1024;
+
+/// `brand_toml` is `brand` for a caller without a TOML parser, so the two
+/// are one setting: both at once is ambiguous, and either way the result is
+/// what `resolve_doc` takes. A parse error describes the caller's own text,
+/// so it is echoed in full.
+fn resolve_brand(
+    brand: Option<BrandSpec>,
+    brand_toml: Option<String>,
+) -> Result<Option<BrandSpec>, ApiError> {
+    match (brand, brand_toml) {
+        (Some(_), Some(_)) => Err(ApiError::BadRequest(
+            "set either `brand` or `brand_toml`, not both".to_string(),
+        )),
+        (None, Some(text)) if text.len() > MAX_BRAND_TOML_BYTES => Err(ApiError::BadRequest(
+            format!("brand_toml exceeds {MAX_BRAND_TOML_BYTES} bytes"),
+        )),
+        (None, Some(text)) => mdcast::brand::from_toml(&text)
+            .map(Some)
+            .map_err(|e| ApiError::BadRequest(format!("{e:#}"))),
+        (brand, None) => Ok(brand),
+    }
 }
 
 /// The CLI's `load_doc`, minus the filesystem. Returns the document plus any
@@ -176,211 +205,5 @@ fn provider_stack(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    async fn resolve(
-        markdown: &str,
-        options: RenderOptions,
-    ) -> (ResolvedDoc, Vec<(String, Bytes)>) {
-        resolve_doc(
-            markdown,
-            DocMeta::default(),
-            None,
-            &options,
-            &EmbeddedAssets,
-        )
-        .await
-    }
-
-    async fn doc(markdown: &str, options: RenderOptions) -> ResolvedDoc {
-        resolve(markdown, options).await.0
-    }
-
-    #[tokio::test]
-    async fn frontmatter_wins_over_the_requests_meta() {
-        let meta = DocMeta {
-            title: Some("from the request".into()),
-            author: Some("kept".into()),
-            ..DocMeta::default()
-        };
-        let markdown = "---\ntitle: from the document\n---\n\n# Body";
-
-        let (doc, _) = resolve_doc(
-            markdown,
-            meta,
-            None,
-            &RenderOptions::default(),
-            &EmbeddedAssets,
-        )
-        .await;
-
-        assert_eq!(doc.meta.title.as_deref(), Some("from the document"));
-        assert_eq!(
-            doc.meta.author.as_deref(),
-            Some("kept"),
-            "a field the frontmatter does not mention must survive"
-        );
-    }
-
-    #[tokio::test]
-    async fn options_land_on_the_resolved_doc() {
-        let options = RenderOptions {
-            toc_depth: Some(3),
-            layout_assets: vec!["branding/logo.svg".into()],
-            layout_fonts: vec!["fonts/Brand-Regular.ttf".into()],
-            ..RenderOptions::default()
-        };
-
-        let doc = doc("# Hi", options).await;
-
-        assert_eq!(doc.toc, Some(3));
-        assert_eq!(
-            doc.assets
-                .iter()
-                .map(|a| a.key.as_str())
-                .collect::<Vec<_>>(),
-            vec!["branding/logo.svg"]
-        );
-        assert_eq!(
-            doc.fonts.iter().map(|a| a.key.as_str()).collect::<Vec<_>>(),
-            vec!["fonts/Brand-Regular.ttf"]
-        );
-    }
-
-    #[tokio::test]
-    async fn html_image_tags_is_off_unless_asked_for() {
-        let markdown = "<img src=\"img/a.png\" alt=\"A\">";
-
-        assert!(
-            doc(markdown, RenderOptions::default()).await.pages[0]
-                .body
-                .contains("<img")
-        );
-        let rewritten = doc(
-            markdown,
-            RenderOptions {
-                html_image_tags: true,
-                ..RenderOptions::default()
-            },
-        )
-        .await;
-        assert!(rewritten.pages[0].body.contains("![A](img/a.png)"));
-    }
-
-    #[tokio::test]
-    async fn mermaid_fences_become_image_refs_with_their_svgs_alongside() {
-        let markdown = "```mermaid\npie\n\"A\" : 1\n```\n";
-
-        let (plain, none) = resolve(markdown, RenderOptions::default()).await;
-        assert!(plain.pages[0].body.contains("```mermaid"));
-        assert!(none.is_empty());
-
-        let options = RenderOptions {
-            mermaid: true,
-            ..RenderOptions::default()
-        };
-        let (rendered, diagrams) = resolve(markdown, options).await;
-        assert!(
-            rendered.pages[0]
-                .body
-                .contains("![](mermaid/diagram-0.svg)")
-        );
-        assert_eq!(diagrams.len(), 1);
-        assert_eq!(diagrams[0].0, "mermaid/diagram-0.svg");
-    }
-
-    #[tokio::test]
-    async fn qr_blocks_render_only_when_asked_and_read_paths_through_the_provider() {
-        let markdown = "```qr\nSPD*1.0\n```\n\n<qr path=\"pay.txt\">\n";
-        let assets = mdcast::sync_provider(|key| {
-            Ok((key == "pay.txt").then(|| Bytes::from_static(b"SPD*1.0*AM:1")))
-        });
-
-        let (plain, none) = resolve(markdown, RenderOptions::default()).await;
-        assert!(plain.pages[0].body.contains("```qr"));
-        assert!(none.is_empty());
-
-        let options = RenderOptions {
-            qr: true,
-            ..RenderOptions::default()
-        };
-        let (rendered, svgs) =
-            resolve_doc(markdown, DocMeta::default(), None, &options, &assets).await;
-        let body = &rendered.pages[0].body;
-        assert!(body.contains("![](qr/qr-0.svg)"), "{body}");
-        assert!(body.contains("![](qr/qr-1.svg)"), "{body}");
-        let keys: Vec<_> = svgs.iter().map(|(k, _)| k.as_str()).collect();
-        assert_eq!(keys, ["qr/qr-0.svg", "qr/qr-1.svg"]);
-    }
-
-    #[tokio::test]
-    async fn chess_blocks_render_only_when_asked_and_read_paths_through_the_provider() {
-        let markdown = "```fen\n8/8/8/4k3/8/8/8/4K3\n```\n\n<pgn path=\"game.pgn\" move=\"1\">\n";
-        let assets = mdcast::sync_provider(|key| {
-            Ok((key == "game.pgn").then(|| Bytes::from_static(b"1. e4 e5")))
-        });
-
-        let (plain, none) = resolve(markdown, RenderOptions::default()).await;
-        assert!(plain.pages[0].body.contains("```fen"));
-        assert!(none.is_empty());
-
-        let options = RenderOptions {
-            chess: true,
-            ..RenderOptions::default()
-        };
-        let (rendered, svgs) =
-            resolve_doc(markdown, DocMeta::default(), None, &options, &assets).await;
-        let body = &rendered.pages[0].body;
-        assert!(body.contains("![](chess/fen-0.svg)"), "{body}");
-        assert!(body.contains("![](chess/pgn-0.svg)"), "{body}");
-        let keys: Vec<_> = svgs.iter().map(|(k, _)| k.as_str()).collect();
-        assert_eq!(keys, ["chess/fen-0.svg", "chess/pgn-0.svg"]);
-    }
-
-    #[tokio::test]
-    async fn the_provider_stack_prefers_diagrams_then_blobs_then_embedded() {
-        let store = Arc::new(crate::blobs::BlobStore::new(1 << 20, 3, 32).unwrap());
-        let digest = crate::blobs::store::sha256(b"OVERRIDDEN");
-        store.put(&digest, b"OVERRIDDEN").unwrap();
-        let manifest = mdcast::mdcast_api::AssetManifest::from_iter([(
-            "reference/reference.docx".to_string(),
-            digest,
-        )]);
-        let blobs = BlobAssets::resolve(store, manifest).await.ok().unwrap();
-
-        let provider = provider_stack(
-            over_embedded(blobs),
-            vec![(
-                "mermaid/diagram-0.svg".into(),
-                Bytes::from_static(b"<svg/>"),
-            )],
-        );
-
-        assert_eq!(
-            provider
-                .get("mermaid/diagram-0.svg")
-                .await
-                .unwrap()
-                .unwrap(),
-            &b"<svg/>"[..]
-        );
-        assert_eq!(
-            provider
-                .get("reference/reference.docx")
-                .await
-                .unwrap()
-                .unwrap(),
-            &b"OVERRIDDEN"[..],
-            "a manifest entry must shadow the embedded catalog"
-        );
-        assert!(
-            provider
-                .get("typst/layouts/pdf/hero.typ")
-                .await
-                .unwrap()
-                .is_some(),
-            "anything the manifest does not name still resolves to the built-in catalog"
-        );
-    }
-}
+#[path = "render_tests.rs"]
+mod tests;

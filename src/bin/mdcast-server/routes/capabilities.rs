@@ -8,14 +8,16 @@
 use std::sync::Arc;
 
 use axum::Json;
-use axum::extract::State;
 use mdcast::backends::typst::TypstCompiler;
 use mdcast::mdcast_api::Target;
 use mdcast::mdcast_api::wire::{CapabilitiesResponse, TemplateFormat};
 
 use super::AppState;
 
-pub async fn capabilities(State(state): State<Arc<AppState>>) -> Json<CapabilitiesResponse> {
+/// `auth_required` comes from `router` — the same `token` that decides
+/// whether the bearer layer is applied — rather than from `AppState`, so the
+/// report cannot disagree with the gate actually in place.
+pub async fn capabilities(state: Arc<AppState>, auth_required: bool) -> Json<CapabilitiesResponse> {
     let mut targets = vec![Target::Pdf, Target::PdfPresentation];
     if state.pandoc_available {
         targets.extend([Target::Docx, Target::Odt, Target::Pptx, Target::HtmlReveal]);
@@ -32,6 +34,7 @@ pub async fn capabilities(State(state): State<Arc<AppState>>) -> Json<Capabiliti
         generators: mdcast::generators::available(),
         max_upload_bytes: state.max_upload_bytes,
         version: env!("CARGO_PKG_VERSION").to_string(),
+        auth_required,
     })
 }
 

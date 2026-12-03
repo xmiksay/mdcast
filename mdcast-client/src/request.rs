@@ -29,6 +29,7 @@ pub fn markdown(markdown: impl Into<String>, target: Target) -> RenderMarkdownRe
         markdown: markdown.into(),
         meta: DocMeta::default(),
         brand: None,
+        brand_toml: None,
         target,
         assets: AssetManifest::new(),
         options: Default::default(),
@@ -66,6 +67,7 @@ mod tests {
         assert_eq!(req.target, Target::HtmlReveal);
         assert_eq!(req.meta, DocMeta::default());
         assert_eq!(req.brand, None);
+        assert_eq!(req.brand_toml, None);
         assert_eq!(req.options, RenderOptions::default());
         assert!(
             req.assets.is_empty(),

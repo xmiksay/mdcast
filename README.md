@@ -1337,7 +1337,7 @@ wired up:
 curl -sS localhost:8080/v1/capabilities
 # {"targets":["pdf","pdf-presentation","docx","odt","pptx","html-reveal"],
 #  "template_formats":["pdf","html"],"generators":["qr","fen","pgn"],
-#  "max_upload_bytes":268435456,"version":"0.5.0"}
+#  "max_upload_bytes":268435456,"version":"0.5.0","auth_required":true}
 ```
 
 `targets` reflects runtime reality, not build features: the typst-backed
@@ -1347,7 +1347,11 @@ a working `pandoc` binary at startup. `template_formats` includes `html`
 only when this deployment can actually export it — `MDCAST_TYPST=cli` (the
 default), or a `library`-mode build with `--features typst-html`. `max_upload_bytes` echoes
 `MDCAST_MAX_UPLOAD_BYTES`, so a client can reject an oversized bundle before
-any round trip instead of discovering the limit via `413`.
+any round trip instead of discovering the limit via `413`. `auth_required`
+is `true` when `MDCAST_TOKEN` is set, i.e. every other `/v1` route needs the
+bearer token — a client can ask for one before its first render instead of
+discovering it via `401` (a server older than the field omits it, which
+decodes as `false`).
 
 Status codes: `400` malformed request, `401` missing/wrong token, `409`
 missing blobs (see below), `413` body over the limit, `422` the render itself
@@ -1417,7 +1421,14 @@ something uploaded last week just means uploading it again.
 `POST /v1/render` takes the same options the CLI's `render` does
 (`html_image_tags`, `mermaid`, `qr`, `chess`, `toc_depth`, `layout_assets`, `layout_fonts`),
 and frontmatter in the submitted markdown wins over the request's `meta`
-field. `POST /v1/render/template` is the `render-template` path: the template
+field. The brand goes either as a structured `brand` object or as
+`brand_toml`, the raw text of a `brand.toml` the server parses with the same
+parser as the CLI's `--brand` — for a caller (e.g. a browser) without a TOML
+parser. Text that does not parse is a `400 bad_request` whose message is the
+parser's error; text over 64 KiB, or setting both fields, is a `400` too.
+(`brand_toml` exists on `/v1/render` only, not on the template route.) A
+server at 0.5.1 or earlier does not know the field and silently renders
+unbranded — there is no capability flag for it. `POST /v1/render/template` is the `render-template` path: the template
 arrives as inline typst source, `data` is raw JSON text that becomes the
 virtual `/data.json`, and sibling files it `#import`s or `#image`s come from
 the manifest — plus any `generated` entries (see "QR codes" and "Chess diagrams" above). With `MDCAST_TYPST=library`, `"format": "html"`

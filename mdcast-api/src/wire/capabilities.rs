@@ -31,6 +31,12 @@ pub struct CapabilitiesResponse {
     pub max_upload_bytes: u64,
     /// The running server's crate version (`CARGO_PKG_VERSION`).
     pub version: String,
+    /// Whether the `/v1` routes other than this one demand a bearer token
+    /// (`MDCAST_TOKEN` is set). Lets a client ask for a token before its
+    /// first render instead of discovering the gate via `401`. `false` from a
+    /// server older than the field — treat that as "unknown", not "open".
+    #[serde(default)]
+    pub auth_required: bool,
 }
 
 #[cfg(test)]
@@ -45,6 +51,7 @@ mod tests {
             generators: vec![Generator::Qr, Generator::Fen, Generator::Pgn],
             max_upload_bytes: 268_435_456,
             version: "0.3.0".to_string(),
+            auth_required: true,
         };
 
         let json = serde_json::to_string(&res).unwrap();
@@ -67,6 +74,17 @@ mod tests {
     }
 
     #[test]
+    fn an_older_servers_response_without_auth_required_still_decodes() {
+        let json = r#"{
+            "targets": ["pdf"], "template_formats": ["pdf"],
+            "max_upload_bytes": 1024, "version": "0.5.1"
+        }"#;
+        let res: CapabilitiesResponse = serde_json::from_str(json).unwrap();
+        assert!(!res.auth_required);
+        assert!(res.generators.is_empty());
+    }
+
+    #[test]
     fn targets_serialize_as_their_kebab_case_strings() {
         let res = CapabilitiesResponse {
             targets: vec![Target::HtmlReveal],
@@ -74,6 +92,7 @@ mod tests {
             generators: vec![],
             max_upload_bytes: 0,
             version: String::new(),
+            auth_required: false,
         };
 
         let json = serde_json::to_value(&res).unwrap();
