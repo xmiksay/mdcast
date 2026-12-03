@@ -1314,6 +1314,8 @@ only logs a warning rather than resolving itself.
 | Method + path              | Auth | Request → response |
 |----------------------------|------|--------------------|
 | `GET /`                    | no   | → static HTML landing page: what this service is, version, links to `/health`, `/v1/capabilities` and the repo |
+| `GET /edit`                | no   | → the browser-only live editor (see [Live edit](#live-edit)) |
+| `GET /edit/{file}`         | no   | → the editor's own JS/CSS, a fixed allow-list (anything else `404`) |
 | `GET /health`              | no   | → `ok` (for load balancers and container health checks) |
 | `GET /v1/capabilities`     | no   | → `CapabilitiesResponse` — which targets/formats this deployment can actually produce |
 | `POST /v1/blobs/check`     | if `MDCAST_TOKEN` is set  | `BlobCheckRequest` → `BlobCheckResponse` — which digests am I missing? |
@@ -1323,7 +1325,7 @@ only logs a warning rather than resolving itself.
 
 `GET /` (issue #99) is a small static page for anyone who opens the service
 in a browser: an mdcast wordmark, what the service does, the running version
-and links to the two public endpoints and the repository. It is compiled into
+and links to the live editor, the two public endpoints and the repository. It is compiled into
 the binary with inline CSS/SVG only (no external fonts, scripts or images,
 enforced by a `default-src 'none'` CSP), shows no deployment detail, needs no
 token and takes no render slot.
@@ -1366,6 +1368,60 @@ also carries `"detail": ["main.typ:2:9: error: unclosed delimiter", …]`, so a
 template author sees the real error — in either compiler mode, from either
 render route. A code a client does not know decodes as `ErrorCode::Unknown`
 rather than failing the body.
+
+### Live edit
+
+`GET /edit` (issue #114, linked from the landing page) is a small editor
+that runs entirely in the browser: write Markdown on the left, pick a target
+and press **Build** (or Ctrl+Enter) — there is no auto-render. It is a client
+of the same `/v1` API as everyone else, nothing more:
+
+- **Workspace.** One per browser, stored in IndexedDB — the server keeps
+  nothing per user and there is no export. Tabs are not synchronised: don't
+  edit the workspace in two tabs at once, the later write wins. Files are flat, keyed by a
+  slash-separated path, and that path *is* the asset manifest key, so an
+  image uploaded as `img/logo.png` is referenced as `![](img/logo.png)`. New
+  / rename / delete, upload via the button or drag & drop (a dropped file
+  lands at the root under its own name; rename it to move it into a folder).
+  Text files (`.md`, `.toml`, `.typ`, `.css`, `.json`, …) open in a
+  CodeMirror 6 editor; everything else (images, fonts, logos) is listed and
+  previewed but not edited. Adding a file larger than the server's
+  `max_upload_bytes` warns (a build that has to upload it will fail). An
+  empty workspace is seeded with a sample `README.md`.
+- **Build.** The last opened `.md` file is the document. Every other
+  workspace file goes into the manifest (sha256 computed in the browser —
+  `crypto.subtle` where available, a bundled pure-JS fallback on plain-HTTP
+  hosts — and cached until the file changes); a `409` uploads exactly the
+  named blobs and retries once, like `mdcast-client`. The nearest
+  `brand.toml`, walking up from the document's directory to the root, is
+  sent as `brand_toml`; the toolbar shows which one (or none). Every
+  `.ttf`/`.otf` in the workspace is passed as `layout_fonts`; `layout_assets`
+  is a comma-separated toolbar field. Target, mermaid / qr / chess /
+  html-image-tags (qr and chess only when `/v1/capabilities` advertises them)
+  and TOC depth are saved per document.
+- **Token.** When capabilities report `auth_required`, the page asks for the
+  token and keeps it in `localStorage` until **Forget token**; a `401` during
+  a build asks again.
+- **Result.** No inline viewer. PDF targets get **Open** (a blob URL in a new
+  tab) and **Download**; `html-reveal`, `docx`, `odt` and `pptx` get
+  **Download** only — an opened HTML blob would run under the editor's origin
+  and could read the stored token, so those downloads (and image previews,
+  which are `data:` URLs) carry no renderable content type. The file is named after the document.
+  Errors are shown with their code and message, `422` with the typst
+  diagnostics when `MDCAST_EXPOSE_DIAGNOSTICS` is on, `503` with its
+  `Retry-After`.
+
+The editor is plain ES modules compiled into the binary
+(`src/bin/mdcast-server/editor/`), served with a strict same-origin CSP
+(`default-src 'none'; script-src 'self'; style-src 'self'; connect-src
+'self'; img-src 'self' blob: data:; …`) — no CDN, nothing fetched from
+anywhere else, no build step. CodeMirror is the one vendored piece:
+`tools/codemirror/` pins it (`package.json` + lockfile + `entry.js`) and
+`make vendor-codemirror` re-bundles it (`build.mjs`, esbuild) into the
+committed `editor/codemirror.min.js` (~430 KiB minified, ~140 KiB gzipped,
+byte-reproducible) and regenerates `tools/codemirror/LICENSE` with the MIT
+notices of exactly the packages in the bundle. `npm` is
+needed only for that target, never for `cargo build`, `make verify` or CI.
 
 ### Assets: content-addressed, negotiated
 
@@ -1640,6 +1696,7 @@ list them:
 | `make verify`           | Pre-merge gate: `lint` + `check-all` + `test` + `test-typst-html` + `test-remote-images` + `test-server` — what CI's `test` job runs on every PR and again on merge to `master` |
 | `make demo`             | Render the golden fixture to `target/demo/` (html-reveal + pdf) |
 | `make run-server`       | Run `mdcast-server` locally (`MDCAST_TOKEN=dev-token`) |
+| `make vendor-codemirror` | Rebuild the vendored CodeMirror bundle the live editor serves (`tools/codemirror/` → `src/bin/mdcast-server/editor/codemirror.min.js` + `tools/codemirror/LICENSE`); the only target that needs `npm` |
 
 `CARGO_BUILD_JOBS` defaults to 4; override with `make build CARGO_BUILD_JOBS=8`.
 

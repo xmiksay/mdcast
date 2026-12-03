@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>mdcast live edit</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/edit/editor.css">
+<script type="module" src="/edit/app.js"></script>
+</head>
+<body>
+<header class="toolbar">
+  <a class="wordmark" href="/" title="mdcast home">md<span>cast</span></a>
+  <div class="group doc">
+    <span class="label">Document</span>
+    <span id="doc-name" class="value">…</span>
+    <span class="label">Brand</span>
+    <span id="brand-used" class="value">none</span>
+  </div>
+  <div class="group">
+    <label>Target <select id="target"></select></label>
+    <label class="check"><input type="checkbox" id="opt-mermaid"> mermaid</label>
+    <label class="check" hidden><input type="checkbox" id="opt-qr"> qr</label>
+    <label class="check" hidden><input type="checkbox" id="opt-chess"> chess</label>
+    <label class="check"><input type="checkbox" id="opt-html-image-tags"> html image tags</label>
+    <label>TOC
+      <select id="toc">
+        <option value="">none</option>
+        <option value="1">1</option>
+        <option value="2">2</option>
+        <option value="3">3</option>
+        <option value="4">4</option>
+        <option value="5">5</option>
+        <option value="6">6</option>
+      </select>
+    </label>
+    <label>Layout assets <input type="text" id="layout-assets" placeholder="img/logo.png, img/cover.jpg" spellcheck="false"></label>
+  </div>
+  <div class="group end">
+    <button type="button" id="forget-token" class="ghost">Forget token</button>
+    <button type="button" id="build" class="primary" title="Ctrl+Enter">Build</button>
+  </div>
+</header>
+
+<div class="panes">
+  <nav class="files" aria-label="Workspace files">
+    <div class="file-actions">
+      <button type="button" id="new-file">New</button>
+      <button type="button" id="upload-file">Upload</button>
+      <button type="button" id="rename-file">Rename</button>
+      <button type="button" id="delete-file">Delete</button>
+      <input type="file" id="upload-input" multiple hidden>
+    </div>
+    <ul id="file-list" class="file-list"></ul>
+    <p class="hint">Files stay in this browser. Drop files anywhere to add them.</p>
+  </nav>
+
+  <main class="workarea">
+    <div id="editor" class="editor"></div>
+    <section id="binary-view" class="binary" hidden>
+      <h2 id="binary-name"></h2>
+      <p><span id="binary-size"></span> · binary asset, not editable. Reference it as <code id="binary-ref"></code></p>
+      <img id="binary-preview" alt="" hidden>
+    </section>
+    <section id="empty-view" class="binary">
+      <p>No file open. Pick one on the left, or create a new <code>.md</code> file.</p>
+    </section>
+  </main>
+</div>
+
+<footer class="statusbar">
+  <div class="status-line">
+    <span id="status" class="status info">Ready. Build with the button or Ctrl+Enter.</span>
+    <span id="result" class="result"></span>
+    <span id="version" class="version"></span>
+  </div>
+  <pre id="detail" class="detail" hidden></pre>
+</footer>
+
+<dialog id="token-dialog">
+  <form>
+    <h2>Server token</h2>
+    <p id="token-reason"></p>
+    <input type="password" id="token-input" autocomplete="off" placeholder="Bearer token" required>
+    <p class="hint">Stored in this browser's localStorage until you press “Forget token”.</p>
+    <div class="dialog-actions">
+      <button type="button" id="token-cancel" class="ghost">Cancel</button>
+      <button type="submit" class="primary">Save</button>
+    </div>
+  </form>
+</dialog>
+</body>
+</html>

@@ -2,3 +2,4 @@
 /lcov.info
 /core
 /core.[0-9]*
+/tools/codemirror/node_modules
