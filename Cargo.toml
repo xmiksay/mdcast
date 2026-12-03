@@ -31,6 +31,8 @@ keywords = ["markdown", "pandoc", "typst", "slides", "document"]
 categories = ["text-processing", "template-engine", "command-line-utilities"]
 exclude = [
     ".claude/",
+    # CodeMirror vendoring sources; the built bundle lives in src/ and ships.
+    "tools/",
     "PROJECT_PLAN.md",
     "mdcast-api/",
     "mdcast-client/",
