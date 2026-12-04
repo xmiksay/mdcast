@@ -73,7 +73,9 @@ You'll get a single self-contained `slides.html` you can open in any browser.
 
 ---
 
+<page class="thanks">
 Closing remarks and next steps.
+</page>
 ```
 
 What you get with no extra config:
@@ -84,7 +86,7 @@ What you get with no extra config:
 | 2    | `content`       | Default (no rule matched)                               |
 | 3    | `image-full`    | Page body is just one image → shape rule                |
 | 4    | `callout`       | Body is just a blockquote → shape rule                  |
-| 5    | `thanks`        | Last page, no explicit class → positional rule          |
+| 5    | `thanks`        | Explicit wrapper — no positional `last` rule by default |
 
 Run `mdcast explain slides.md` to print this table for any file.
 
@@ -122,10 +124,17 @@ auto-classifier then fills in a class:
 1. **Explicit class** (from a wrapper) — always wins.
 2. **Content shape** — `single_h1_only` → `section-divider`,
    `single_image_only` → `image-full`, `single_blockquote_only` → `callout`.
-3. **Positional** — first page → `hero`, last page → `thanks`.
+3. **Positional** — `first`/`last` page classes, **off by default**.
 4. **Default** — `content`.
 
-All rules live in `brand.toml`:
+> **Changed in issue #121:** the default `[auto_layout]` used to set
+> `first = "hero"` and `last = "thanks"`, so a one-page document (a CV, a
+> memo) rendered as a cover. It now sets neither: `hero` and `thanks` come
+> only from an explicit `<page class=…>` wrapper or from a brand that opts
+> back in, as below. The shape rules are unchanged.
+
+All rules live in `brand.toml` (this example opts back into the positional
+classes):
 
 ```toml
 [auto_layout]
@@ -156,8 +165,9 @@ class = "image-full"
 A class name resolves to a *different template per target*. The same
 `<page class="hero">` produces:
 
-- a centred large-type cover **in PDF** (via `typst/layouts/pdf/hero.typ`)
-- a dark-background title slide **in PDF-presentation** (via
+- a white cover with a large title under a short accent rule **in PDF** (via
+  `typst/layouts/pdf/hero.typ`)
+- the same title slide **in PDF-presentation** (via
   `typst/layouts/pdf-presentation/hero.typ`)
 - a `<section class="hero">` **in reveal.js** (styled by the theme CSS)
 - a `Hero` paragraph-style **in DOCX/ODT** (from the reference doc)
@@ -202,7 +212,8 @@ width = "120px"          # optional
 The backend fetches `key` through the `AssetProvider`, embeds it as a data
 URI, and overlays it on every slide via `position: fixed`. A key missing from
 the provider logs a `tracing::warn!` and the render proceeds without a logo —
-never a hard failure.
+never a hard failure. The typst targets read the same `key` (not `position`
+or `width`) for the built-in page header — see "Built-in typst style".
 
 **Per-class CSS escape hatch.** Slides already carry `{.<class>}` from the
 page's class (`<section class="hero">` etc.), so hand-written CSS can target
@@ -277,13 +288,10 @@ plain `layout(body)` signature keep working with no changes:
   → family string) mirror `BrandSpec` from `brand.toml` as-is — `rgb(...)`
   the palette values yourself, or use `brand-color(key, default: ...)`, which
   does that for you and returns `default` for a missing key.
-- The built-in `hero` and `content` layouts (both targets) already use this:
-  `hero` centres `doc-meta.author`/`.date` under the title and themes it via
-  `brand-color("accent", ...)` / `brand-font("sans", ...)`; `content` renders
-  a running header with `doc-meta.title` and a `classification` extra key
-  when either is set. A document with no frontmatter and no `brand.toml`
-  renders identically to before this existed — every accessor's default
-  reproduces the prior hardcoded value.
+- `brand.logo` is the provider key of `brand.toml`'s `[logo]` (`""` without
+  one). The backend fetches it like a declared `ResolvedDoc.assets` entry,
+  so `asset-path(brand.logo)` resolves it with no `--layout-asset` needed.
+- The built-in layouts use all of this — see "Built-in typst style" below.
 - `asset-path(key, default: none)` resolves a `ResolvedDoc.assets` entry —
   each `AssetRef { key }` is fetched through the same `AssetProvider` as
   everything else and registered as a virtual file, so a layout reaches it
@@ -295,6 +303,67 @@ plain `layout(body)` signature keep working with no changes:
   This is layout chrome, distinct from `images.rs`'s page-body image
   resolution: an asset here isn't referenced from markdown, and pandoc
   targets ignore `ResolvedDoc.assets` entirely.
+
+## Built-in typst style
+
+Every built-in class of both typst targets imports one shared file,
+`/theme.typ` (asset key `typst/theme.typ`, registered with every markdown
+compile — a layout cannot import another layout, because mdcast compiles
+only the layouts a document uses). Override that key in your provider to
+restyle every class at once, or override a single
+`typst/layouts/{target}/{class}.typ`.
+
+The style is minimalist: ink text, one accent colour used only for links and
+thin rules (a short rule above each `#` heading), hairline tables whose
+column widths are fitted to their content, code and blockquotes on a light
+surface.
+
+- **Page chrome (`pdf`).** Nothing on page 1. From page 2, a thin footer
+  with the frontmatter `title` on the left and `N / M` on the right, and a
+  header only when there is something to show: the brand logo
+  (`[logo] key = "…"` in `brand.toml`) and/or the frontmatter
+  `classification`. `pdf-presentation` slides use the same chrome at slide
+  size. `hero`, `thanks` and `image-full` pages carry none.
+- **Language.** Frontmatter `lang` (`en`, `cs`, `en-GB`, …) sets typst's
+  text language (hyphenation, quotes); default `en`, and anything typst
+  would reject falls back to `en`.
+- **Classes.** `hero`: white cover, large title, then author · date.
+  `section-divider`/`callout`: centred. `thanks`: the page's own content,
+  centred and large (no built-in "Thank you"). `image-full`: the image
+  fitted to the page, no margin.
+
+Brand keys the theme reads — all optional:
+
+| Kind    | Key         | Default                                    |
+|---------|-------------|--------------------------------------------|
+| fonts   | `body`      | `sans`, else Source Sans 3                 |
+| fonts   | `headline`  | the body font                              |
+| fonts   | `mono`      | Source Code Pro, then DejaVu Sans Mono     |
+| palette | `ink`       | `#1b1f24` — text                           |
+| palette | `ink-muted` | `#5c6670` — secondary text, chrome         |
+| palette | `accent`    | `#1f4e8c` — links and thin rules           |
+| palette | `rule`      | `#d4d8dd` — table hairlines, footer rule   |
+| palette | `surface`   | `#f3f4f6` — code and blockquote background |
+
+```toml
+[fonts]
+body = "Inter"
+
+[palette]
+accent = "#8a1c1c"
+```
+
+### Bundled fonts
+
+Source Sans 3 (Regular, Italic, Semibold, Bold) and Source Code Pro
+(Regular, Bold) ship inside mdcast under `embedded/fonts/`, from Adobe's
+official releases, under the [SIL Open Font License
+1.1](embedded/fonts/source-sans-3/OFL.txt) (each family's `OFL.txt` sits
+beside its files). They are registered with every typst compile — `library`
+and `cli` compilers alike, and the SVG-outline step — so a PDF looks the same
+on any host. They are registered *after* `ResolvedDoc.fonts`, so a brand font
+of the same family wins. They are not served through `EmbeddedAssets`: the
+`fonts/` key prefix stays free for your own font files.
 
 ## Brand fonts (self-contained PDFs)
 
@@ -1048,7 +1117,9 @@ Anything the provider returns `None` for falls through to the next layer.
 `EmbeddedAssets` is always at the bottom and ships:
 
 - Built-in Typst layouts (`hero`, `content`, `thanks`, `image-full`,
-  `section-divider`, `callout`) for `pdf` and `pdf-presentation`.
+  `section-divider`, `callout`) for `pdf` and `pdf-presentation`, sharing
+  `typst/theme.typ`, plus the bundled Source Sans 3 / Source Code Pro fonts
+  (OFL, `embedded/fonts/`) — see "Built-in typst style".
 - Minimal reveal.js 4.6.0 distribution (with stripped font imports — falls
   back to system sans-serif).
 - Real, branded pandoc reference docs: `reference.docx`/`reference.odt`

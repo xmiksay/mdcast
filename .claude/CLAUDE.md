@@ -51,7 +51,7 @@ mdcast-client/        async client for mdcast-server; mdcast-api + reqwest, NEVE
 
 src/
 ├─ lib.rs             ResolvedDoc, Page, Backend, RenderRequest/RenderedArtifact, re-exports (incl. mdcast_api's Target/DocMeta)
-├─ assets.rs          AssetProvider trait + EmbeddedAssets/LayeredAssets/MemoryAssets/sync_/async_
+├─ assets.rs          AssetProvider trait + EmbeddedAssets/LayeredAssets/MemoryAssets/sync_/async_; bundled_fonts() (`embedded/fonts/`, never served by EmbeddedAssets)
 ├─ brand.rs           re-export of mdcast_api::brand + from_toml() (the anyhow/toml loader)
 ├─ frontmatter.rs     extract() — strips leading YAML frontmatter into DocMeta
 ├─ image_format.rs    sniff() + mime_type() + warn_if_unsupported() — magic-byte format matrix warning (issue #55)
@@ -79,7 +79,7 @@ src/
 │  ├─ reveal_assets.rs #[cfg(feature = "pandoc")] materialise_subtree()/brand_style_file()/brand_logo_file() — html-reveal temp-root materialisation
 │  ├─ reveal_brand.rs #[cfg(feature = "pandoc")]  brand_css()/logo_html() — brand → reveal.js CSS/HTML projection (issue #57), pure string-building
 │  └─ typst/          #[cfg(feature = "typst")]   pdf/pdf-presentation
-│     ├─ mod.rs         TypstBackend, driver assembly, builds CompileInputs, hands off to compiler::TypstCompiler
+│     ├─ mod.rs         TypstBackend, driver assembly, builds CompileInputs, hands off to compiler::TypstCompiler; registers `typst/theme.typ` as `/theme.typ` (THEME_KEY) and adds `brand.logo`'s key to the layout assets
 │     ├─ diagnostics.rs CompileDiagnostics — typed error for a failed compile's errors+warnings as `path:line:col: severity: message`, virtual paths only; from_source() (library) / from_cli_stderr() (cli, `--diagnostic-format short`, compile root then the whole temp dir stripped, canonical forms too; is_usage_error() recognises clap output, conclusive only with exit code 2) — downcast by mdcast-server for `detail` (issue #96)
 │     ├─ test_support.rs #[cfg(test)] count_child_processes_named() — /proc headcount of this process's direct children, shared by the subprocess leak tests
 │     ├─ compiler/      the compiler seam (issue #73) — selectable in-process/subprocess
@@ -137,7 +137,9 @@ src/
       └─ template.rs    POST /v1/render/template — TemplateDoc over the manifest + `generated` entries (MemoryAssets, 400 on bad entry/collision); Html arm needs the `typst-html` build feature in `library` mode, needs nothing extra in `cli` mode (issue #73)
 
 embedded/             rust-embed source — keys mirror these paths
+├─ typst/theme.typ    shared minimalist style every built-in layout imports as `/theme.typ` (tokens, fonts, type scale, fitted tables, code/quote, page chrome) — issue #121
 ├─ typst/layouts/{pdf,pdf-presentation}/{class}.typ
+├─ fonts/             Source Sans 3 (Regular/It/Semibold/Bold) + Source Code Pro (Regular/Bold), static OTF from Adobe's releases, each family with its OFL.txt — `assets::bundled_fonts()`, hidden from `EmbeddedAssets`
 ├─ revealjs/{dist,plugin}/…  vendored reveal.js 4.6.0 (fonts stripped)
 └─ reference/         reference.{docx,odt,pptx} — real, named styles per class
 ```
@@ -197,6 +199,9 @@ embedded/             rust-embed source — keys mirror these paths
 - **Classifier rule order:** explicit class > content-shape > positional
   (first/last) > default. Content-shape predicates are a closed enum in v1
   (`SingleH1Only`, `SingleImageOnly`, `SingleBlockquoteOnly`, `Empty`).
+  The default `AutoLayout` has `first`/`last` = `None` (issue #121 — was
+  `hero`/`thanks`, which made a one-page document a cover): `hero`/`thanks`
+  come only from an explicit class or a brand's own `[auto_layout]`.
 - **The HTTP service is a binary, not a library module.** `mdcast-server`
   lives entirely under `src/bin/mdcast-server/` behind the `server` feature:
   it composes `Registry::render_to_bytes`, `AssetProvider` and the wire types,
@@ -275,6 +280,8 @@ happens to mirror them.
 | Prefix                                | Used by         |
 |---------------------------------------|-----------------|
 | `typst/layouts/{target}/{class}.typ`  | typst backend   |
+| `typst/theme.typ`                     | typst backend — the built-in layouts' shared style, registered as `/theme.typ` with every markdown compile (absent → skipped); override it to restyle every class |
+| `fonts/...`                           | reserved: the bundled fonts under `embedded/fonts/`. Read directly by the typst compilers (`assets::bundled_fonts`), *not* served by `EmbeddedAssets`, so a caller's own `fonts/...` keys (e.g. `ResolvedDoc.fonts`) resolve only to the caller's bytes |
 | `revealjs/dist/...`, `revealjs/plugin/...` | pandoc html-reveal |
 | `revealjs/brand.css`                  | pandoc html-reveal — per-class CSS escape hatch, appended to the generated brand `<style>` block (issue #57) after `reveal_css` scrubbing (only `data:` URLs, + `http(s):` with `remote-images`; `</` and `&` escaped) |
 | `reference/reference.{docx,odt,pptx}` | pandoc (matching target) |
@@ -640,12 +647,38 @@ let artifact = client.render(request::markdown(md, Target::Pdf), &bundle).await?
   `UnknownDigest`, `DigestMismatch`, `BlobFetchFailed` (a digest-only entry's
   `fetch` closure errored).
 
+## Built-in typst style (issue #121)
+
+Every built-in layout of both targets is a few lines over
+`embedded/typst/theme.typ` (`prose(body, size:)`, `page-chrome(..)`,
+`bare-page(..)`, `byline`, `accent-rule`). A layout cannot share helpers by
+importing another layout — the driver compiles only the classes a document
+uses — so the theme is a separate source `TypstBackend::render_to_bytes`
+always registers. Brand keys it reads (all optional): fonts `headline`,
+`body` (legacy `sans` as fallback), `mono`; palette `ink`, `ink-muted`,
+`accent`, `rule`, `surface`. `/context.typ`'s `brand.logo` carries the
+`[logo]` key, which the backend also fetches as a layout asset, so the
+`pdf` header shows it from page 2. Frontmatter `lang` → `text(lang, region)`
+(invalid → `en`). Tables: the converter's `columns: n` is rebuilt with
+content-fitted tracks (`table-tracks`, the `<fitted>` label ends the show
+rule's recursion) and an all-empty header row is dropped.
+
+The bundled fonts are registered with every typst compile *after*
+`CompileInputs.fonts` (brand first wins an exact-family tie): `library.rs`
+chains a cached `Vec<Font>` after the declared ones; `cli.rs` writes them to
+a second `--font-path` dir (`bundled-fonts/`) after the declared `fonts/`
+dir — typst-kit loads `--font-path` dirs in order. `svg_outline/font_db.rs`
+loads them into its process-wide db (in-process and the outline child alike,
+same binary) and maps generic `sans-serif` to Source Sans 3. The crate stays
+well under crates.io's 10 MiB (the OTFs are ~1.5 MiB).
+
 ## Adding a new layout class
 
 1. Pick a name (`two-column`).
 2. Add `embedded/typst/layouts/pdf/two-column.typ` and
    `embedded/typst/layouts/pdf-presentation/two-column.typ` (export
-   `#let layout(body) = …`). Optionally `#import "/context.typ": doc-meta,
+   `#let layout(body) = …`; `#import "/theme.typ": prose, page-chrome` to
+   reuse the built-in style). Optionally `#import "/context.typ": doc-meta,
    brand, asset-path, ...` to read document title/author/date/extra, brand
    palette/fonts, and declared `ResolvedDoc.assets` (logos, backgrounds) — see
    README's "Typst layout context" section for the contract. Layouts that

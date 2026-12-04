@@ -1,9 +1,9 @@
-// Section divider slide.
+// Section divider slide: the heading alone, centred.
+#import "/theme.typ": page-chrome, prose
 
-#let layout(body) = [
-  #set page(paper: "presentation-16-9", margin: 2cm, fill: rgb("#1f2933"))
-  #set text(font: "New Computer Modern", fill: white)
-  #align(center + horizon)[
-    #text(size: 44pt, weight: "bold")[#eval(body, mode: "markup")]
-  ]
-]
+#let layout(body) = page-chrome(
+  paper: "presentation-16-9",
+  margin: (x: 20mm, top: 22mm, bottom: 18mm),
+  size: 9pt,
+  align(center + horizon, prose(size: 22pt, eval(body, mode: "markup"))),
+)

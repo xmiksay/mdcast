@@ -1,9 +1,8 @@
-// Callout / quote page: large italic body on a soft background.
+// Callout / pull-quote page: the quote centred on its page, larger, in the
+// shared quote style (thin accent rule, light surface).
+#import "/theme.typ": page-chrome, prose
 
-#let layout(body) = [
-  #set page(margin: 3cm, fill: rgb("#fafafa"))
-  #set text(font: "New Computer Modern", size: 16pt, style: "italic")
-  #align(center + horizon)[
-    #eval(body, mode: "markup")
-  ]
-]
+#let layout(body) = page-chrome(align(center + horizon, block(width: 82%, {
+  set align(left)
+  prose(size: 15pt, eval(body, mode: "markup"))
+})))

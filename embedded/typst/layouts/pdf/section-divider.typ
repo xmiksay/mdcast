@@ -1,9 +1,7 @@
-// Section divider: large centred heading on an otherwise empty page.
+// Section divider: the heading alone, centred on its page.
+#import "/theme.typ": page-chrome, prose
 
-#let layout(body) = [
-  #set page(margin: 4cm, fill: rgb("#f5f5f5"))
-  #set text(font: "New Computer Modern")
-  #align(center + horizon)[
-    #text(size: 32pt, weight: "bold")[#eval(body, mode: "markup")]
-  ]
-]
+#let layout(body) = page-chrome(align(center + horizon, prose(
+  size: 14pt,
+  eval(body, mode: "markup"),
+)))
