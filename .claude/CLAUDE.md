@@ -79,7 +79,8 @@ src/
 │  ├─ reveal_assets.rs #[cfg(feature = "pandoc")] materialise_subtree()/brand_style_file()/brand_logo_file() — html-reveal temp-root materialisation
 │  ├─ reveal_brand.rs #[cfg(feature = "pandoc")]  brand_css()/logo_html() — brand → reveal.js CSS/HTML projection (issue #57), pure string-building
 │  └─ typst/          #[cfg(feature = "typst")]   pdf/pdf-presentation
-│     ├─ mod.rs         TypstBackend, driver assembly, builds CompileInputs, hands off to compiler::TypstCompiler; registers `typst/theme.typ` as `/theme.typ` (THEME_KEY) and adds `brand.logo`'s key to the layout assets
+│     ├─ driver.rs      build_driver() (pub, unthemed) / driver_source() — the `main.typ` driver: layout imports, TOC (theme `toc` or bare `#outline`), one layout call per page; alias_for()/sanitize_class()
+│     ├─ mod.rs         TypstBackend, builds CompileInputs, hands off to compiler::TypstCompiler; registers `typst/theme.typ` as `/theme.typ` (THEME_KEY) and adds `brand.logo`'s key to the layout assets
 │     ├─ diagnostics.rs CompileDiagnostics — typed error for a failed compile's errors+warnings as `path:line:col: severity: message`, virtual paths only; from_source() (library) / from_cli_stderr() (cli, `--diagnostic-format short`, compile root then the whole temp dir stripped, canonical forms too; is_usage_error() recognises clap output, conclusive only with exit code 2) — downcast by mdcast-server for `detail` (issue #96)
 │     ├─ test_support.rs #[cfg(test)] count_child_processes_named() — /proc headcount of this process's direct children, shared by the subprocess leak tests; brand_source_sans() — a typst-bundled face with its `name` table rewritten to family "Source Sans 3" (brand-beats-bundled tests)
 │     ├─ compiler/      the compiler seam (issue #73) — selectable in-process/subprocess
@@ -676,7 +677,8 @@ a second `--font-path` dir (`bundled-fonts/`) after the declared `fonts/`
 dir — typst-kit loads `--font-path` dirs in order. `svg_outline/font_db.rs`
 loads them into its process-wide db (in-process and the outline child alike,
 same binary) and maps `sans-serif` → Source Sans 3, `monospace` → Source
-Code Pro; a declared font replaces the cached faces of its family. The crate stays
+Code Pro; a declared face replaces the cached face of the same family and
+variant only. The crate stays
 well under crates.io's 10 MiB (the OTFs are ~1.9 MiB).
 
 ## Adding a new layout class
@@ -981,10 +983,11 @@ well under crates.io's 10 MiB (the OTFs are ~1.9 MiB).
   Sans 3, `monospace` → Source Code Pro, `serif` → Libertinus Serif, which
   usvg also appends to every lookup so unknown families still outline) plus
   the render's declared fonts, built once per render and only if an SVG
-  that may contain text is present — never system fonts. Every cached face
-  of a declared family is removed before the declared fonts load, since
-  fontdb's `query` keeps the first face on an exact tie and the declared
-  font must win, as in the compile. With declared fonts, the first
+  that may contain text is present — never system fonts. A cached face that
+  a declared face matches exactly (family name compared exactly, as `query`
+  does, plus style/weight/stretch) is removed before the declared fonts
+  load, since `query` keeps the first face on an exact tie and the declared
+  font must win, as in the compile; other variants of that family stay. With declared fonts, the first
   face's family replaces `serif`/`sans-serif`/`cursive`/`fantasy` and
   `Options::font_family`, standing in for typst's fallback to the text font
   active where the image appears (which isn't known before the compile;
@@ -1065,7 +1068,7 @@ well under crates.io's 10 MiB (the OTFs are ~1.9 MiB).
   heading depth — see README's "Table of contents" section for the
   per-target contract. Pandoc gets `--toc --toc-depth=<n>` (docx/odt only —
   `pandoc.rs::toc_args`); typst's `pdf` target gets a leading contents
-  page ahead of the first real page (`typst/mod.rs::driver_source`): the
+  page ahead of the first real page (`typst/driver.rs::driver_source`): the
   theme's chrome-less `toc(depth: <n>)` when `/theme.typ` is registered,
   else a bare `#outline(depth: <n>)` + `#pagebreak()`. `pdf-presentation`/`pptx`/`html-reveal`
   ignore the request outright — slide decks don't get a TOC.

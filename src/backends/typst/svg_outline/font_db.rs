@@ -33,10 +33,12 @@ pub(super) struct Fonts {
 /// in for it as every generic family and the no-match fallback — otherwise a
 /// branded render's diagram labels would come out in the bundled faces.
 ///
-/// A declared font must win over a bundled face of the same family (as it
-/// does in the compile itself), but fontdb's `query` keeps the first face on
-/// an exact tie and the bundled ones are loaded first — so every bundled
-/// face of a declared family is removed before the declared fonts go in.
+/// A declared font must win over a bundled face of the same family and
+/// variant (as it does in the compile), but fontdb's `query` keeps the first
+/// face on an exact tie and the bundled ones are loaded first — so a bundled
+/// face is removed when a declared face matches it exactly (family, style,
+/// weight, stretch). Other variants stay: a brand declaring only a Regular
+/// still gets the bundled Bold for bold labels, as typst would.
 pub(super) fn font_db(fonts: &[&[u8]]) -> Fonts {
     let bundled = bundled_font_db();
     let Some(first) = fonts.first() else {
@@ -52,13 +54,7 @@ pub(super) fn font_db(fonts: &[&[u8]]) -> Fonts {
     }
     let shadowed: Vec<fontdb::ID> = db
         .faces()
-        .filter(|face| {
-            face.families.iter().any(|(name, _)| {
-                declared
-                    .faces()
-                    .any(|d| d.families.iter().any(|(n, _)| n.eq_ignore_ascii_case(name)))
-            })
-        })
+        .filter(|face| declared.faces().any(|d| same_variant(face, d)))
         .map(|face| face.id)
         .collect();
     for id in shadowed {
@@ -76,6 +72,16 @@ pub(super) fn font_db(fonts: &[&[u8]]) -> Fonts {
         db: Arc::new(db),
         family,
     }
+}
+
+/// Exact-name family overlap (as `query` compares) and the same variant.
+fn same_variant(a: &fontdb::FaceInfo, b: &fontdb::FaceInfo) -> bool {
+    a.style == b.style
+        && a.weight == b.weight
+        && a.stretch == b.stretch
+        && a.families
+            .iter()
+            .any(|(n, _)| b.families.iter().any(|(m, _)| m == n))
 }
 
 pub(super) fn family_name(font: &[u8]) -> Option<String> {

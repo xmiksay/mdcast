@@ -277,6 +277,20 @@ fn a_declared_font_beats_the_bundled_face_of_the_same_family() {
         .expect("a Source Sans 3 face");
     let face = fonts.db.face(id).expect("face");
     assert_eq!(face.post_script_name, BRAND_FACE_PS_NAME);
+
+    // Only the Regular is shadowed: bold labels still get the bundled Bold.
+    let bold = fonts
+        .db
+        .query(&fontdb::Query {
+            families: &[fontdb::Family::Name("Source Sans 3")],
+            weight: fontdb::Weight::BOLD,
+            ..Default::default()
+        })
+        .expect("a bold Source Sans 3 face");
+    assert_eq!(
+        fonts.db.face(bold).expect("face").post_script_name,
+        "SourceSans3-Bold"
+    );
 }
 
 #[test]
@@ -284,17 +298,16 @@ fn declared_fonts_are_added_to_the_bundled_set() {
     let bundled = bundled_font_db().len();
     let (extra, family) = brand_font();
     assert_eq!(font_db(&[]).db.len(), bundled);
-    // The declared face replaces every bundled face of its family.
-    let db = font_db(&[extra.as_slice()]).db;
-    let of_family = db
-        .faces()
-        .filter(|f| f.families.iter().any(|(n, _)| *n == family))
-        .count();
-    assert_eq!(of_family, 1);
-    assert!(
+    // `brand_font` is itself a bundled face: the declared copy replaces that
+    // one exact variant, every other face of its family stays.
+    let count = |db: &fontdb::Database| {
         db.faces()
-            .any(|f| f.families.iter().any(|(n, _)| n == DEFAULT_FAMILY))
-    );
+            .filter(|f| f.families.iter().any(|(n, _)| *n == family))
+            .count()
+    };
+    let db = font_db(&[extra.as_slice()]).db;
+    assert_eq!(db.len(), bundled);
+    assert_eq!(count(&db), count(bundled_font_db()));
 }
 
 #[test]

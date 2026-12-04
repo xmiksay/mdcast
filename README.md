@@ -704,8 +704,9 @@ own name and bytes, not the `image()` call.
   Serif, New Computer Modern, DejaVu Sans Mono), mdcast's bundled Source
   Sans 3 / Source Code Pro (see "Bundled fonts"), and the document's
   declared fonts (`ResolvedDoc.fonts` / `TemplateDoc.fonts`). A declared
-  font replaces any bundled face of the same family, so a brand's own
-  "Source Sans 3" wins, as it does in the compile. With declared fonts, a
+  face replaces a bundled face of the same family *and* variant (style,
+  weight, stretch), so a brand's own "Source Sans 3" Regular wins, as it
+  does in the compile, while the bundled Bold still serves bold labels. With declared fonts, a
   `font-family` naming none of them, or a generic family (`serif`,
   `sans-serif`, ...), resolves to the first declared font's family — a
   stand-in for typst's own fallback to the text font active where the image
