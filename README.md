@@ -1339,7 +1339,7 @@ wired up:
 curl -sS localhost:8080/v1/capabilities
 # {"targets":["pdf","pdf-presentation","docx","odt","pptx","html-reveal"],
 #  "template_formats":["pdf","html"],"generators":["qr","fen","pgn"],
-#  "max_upload_bytes":268435456,"version":"0.6.0","auth_required":true}
+#  "max_upload_bytes":268435456,"version":"0.6.1","auth_required":true}
 ```
 
 `targets` reflects runtime reality, not build features: the typst-backed
