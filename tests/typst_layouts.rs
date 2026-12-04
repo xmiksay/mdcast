@@ -165,3 +165,30 @@ fn a_one_page_document_is_content_by_default() {
     assert_eq!(pages.len(), 1);
     assert_eq!(pages[0].class, "content");
 }
+
+/// Frontmatter `lang` typst would reject must degrade to `en`, a script
+/// subtag must not be read as a region, and a `| | |` header row with no
+/// labels is dropped rather than drawn — each must still compile.
+#[tokio::test]
+async fn theme_edge_cases_compile() {
+    let table = "| | |\n|---|---|\n| **email** | a@b.c |\n";
+    for lang in ["123", "zh-Hant-TW", "pt_BR", ""] {
+        let meta = DocMeta {
+            extra: BTreeMap::from([("lang".to_string(), lang.to_string())]),
+            ..DocMeta::default()
+        };
+        let doc = doc(vec![page("content", table)], meta, BrandSpec::default());
+        for target in [Target::Pdf, Target::PdfPresentation] {
+            let pdf = render(target, &doc, &EmbeddedAssets).await;
+            assert!(pdf.starts_with(b"%PDF-"), "lang {lang:?}, {target:?}");
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_toc_renders_through_the_theme() {
+    let mut doc = doc(every_class(), meta(), BrandSpec::default());
+    doc.toc = Some(2);
+    let pdf = render(Target::Pdf, &doc, &assets()).await;
+    assert!(pdf.starts_with(b"%PDF-"));
+}

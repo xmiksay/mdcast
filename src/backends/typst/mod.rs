@@ -198,7 +198,7 @@ impl Backend for TypstBackend {
 
             // Build the driver source and the doc-meta/brand/assets context
             // that layouts can optionally `#import "/context.typ": ...`.
-            let driver = build_driver(&doc.pages, &typst_bodies, toc_depth);
+            let driver = driver_source(&doc.pages, &typst_bodies, toc_depth, theme.is_some());
             let context_source = build_context_source(&doc.meta, &doc.brand.0, &asset_map);
 
             let mut sources: Vec<(String, String)> = Vec::with_capacity(layouts.len() + 3);
@@ -279,7 +279,20 @@ fn target_dir(target: Target) -> &'static str {
     }
 }
 
+/// The driver `main.typ` as a render without `/theme.typ` builds it.
 pub fn build_driver(pages: &[Page], typst_bodies: &[String], toc_depth: Option<u8>) -> String {
+    driver_source(pages, typst_bodies, toc_depth, false)
+}
+
+/// `themed`: `/theme.typ` is registered, so a TOC is its `toc` helper — a
+/// page of its own in the built-in style, with no chrome — instead of a bare
+/// `#outline()` in typst's default look.
+fn driver_source(
+    pages: &[Page],
+    typst_bodies: &[String],
+    toc_depth: Option<u8>,
+    themed: bool,
+) -> String {
     let mut s = String::new();
 
     // Import every used layout once under a sanitized alias.
@@ -299,8 +312,12 @@ pub fn build_driver(pages: &[Page], typst_bodies: &[String], toc_depth: Option<u
     // `#outline()` call would otherwise share the first page's flow (and
     // that page's own `#set page(...)`) since none of the per-class layouts
     // are wrapped in anything that starts a fresh page on their own.
-    if let Some(depth) = toc_depth {
-        s.push_str(&format!("#outline(depth: {depth})\n#pagebreak()\n\n"));
+    match toc_depth {
+        Some(depth) if themed => s.push_str(&format!(
+            "#import \"/{THEME_VIRTUAL_PATH}\": toc as mdcast_toc\n#mdcast_toc(depth: {depth})\n\n"
+        )),
+        Some(depth) => s.push_str(&format!("#outline(depth: {depth})\n#pagebreak()\n\n")),
+        None => {}
     }
 
     // One call per page. The body is a typst-markup string; the layout calls
@@ -351,6 +368,20 @@ mod tests {
         let bodies = vec!["= Hi".to_string()];
         let driver = build_driver(&pages, &bodies, None);
         assert!(!driver.contains("#outline"));
+    }
+
+    #[test]
+    fn themed_toc_calls_the_theme_helper_before_pages() {
+        let pages = vec![p("content", "# Hi")];
+        let bodies = vec!["= Hi".to_string()];
+        let driver = driver_source(&pages, &bodies, Some(2), true);
+        assert!(
+            driver.contains(r#"#import "/theme.typ": toc as mdcast_toc"#),
+            "{driver}"
+        );
+        assert!(driver.contains("#mdcast_toc(depth: 2)"), "{driver}");
+        assert!(!driver.contains("#outline"), "{driver}");
+        assert!(driver.find("#mdcast_toc").unwrap() < driver.find("#layout_content(").unwrap());
     }
 
     #[test]

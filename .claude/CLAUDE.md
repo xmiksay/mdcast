@@ -81,11 +81,11 @@ src/
 │  └─ typst/          #[cfg(feature = "typst")]   pdf/pdf-presentation
 │     ├─ mod.rs         TypstBackend, driver assembly, builds CompileInputs, hands off to compiler::TypstCompiler; registers `typst/theme.typ` as `/theme.typ` (THEME_KEY) and adds `brand.logo`'s key to the layout assets
 │     ├─ diagnostics.rs CompileDiagnostics — typed error for a failed compile's errors+warnings as `path:line:col: severity: message`, virtual paths only; from_source() (library) / from_cli_stderr() (cli, `--diagnostic-format short`, compile root then the whole temp dir stripped, canonical forms too; is_usage_error() recognises clap output, conclusive only with exit code 2) — downcast by mdcast-server for `detail` (issue #96)
-│     ├─ test_support.rs #[cfg(test)] count_child_processes_named() — /proc headcount of this process's direct children, shared by the subprocess leak tests
+│     ├─ test_support.rs #[cfg(test)] count_child_processes_named() — /proc headcount of this process's direct children, shared by the subprocess leak tests; brand_source_sans() — a typst-bundled face with its `name` table rewritten to family "Source Sans 3" (brand-beats-bundled tests)
 │     ├─ compiler/      the compiler seam (issue #73) — selectable in-process/subprocess
 │     │  ├─ mod.rs      CompileInputs/CompileFormat, TypstCompiler enum (Library default / Cli)
 │     │  ├─ library.rs  TypstCompiler::Library — today's in-process TypstEngine compile, unified over CompileInputs
-│     │  ├─ cli.rs      TypstCompiler::Cli/CliCompiler (+ OutlineCommand, DEFAULT_MAX_OUTPUT_BYTES) — temp dir (`src/` = --root, `fonts/`, empty `packages/`, `home/`, output beside) + sealed `typst compile` (--ignore-system-fonts, empty package dirs, proxy vars → closed loopback port) via process::run_bounded, output-size cap before read, safe_join path-traversal guard; a usage error from the binary (exit 2 + is_usage_error(); a compile failure exits 1, so a template printing `Usage:` stays a diagnostic) → SpawnError (internal), not diagnostics
+│     │  ├─ cli.rs      TypstCompiler::Cli/CliCompiler (+ OutlineCommand, DEFAULT_MAX_OUTPUT_BYTES) — temp dir (`src/` = --root, `fonts/` (declared) then `bundled-fonts/` (`assets::bundled_fonts`) as two `--font-path`s, empty `packages/`, `home/`, output beside) + sealed `typst compile` (--ignore-system-fonts, empty package dirs, proxy vars → closed loopback port) via process::run_bounded, output-size cap before read, safe_join path-traversal guard; a usage error from the binary (exit 2 + is_usage_error(); a compile failure exits 1, so a template printing `Usage:` stays a diagnostic) → SpawnError (internal), not diagnostics
 │     │  ├─ version.rs  CliCompiler::check_version() + MIN_TYPST_CLI_VERSION (0.13 — first with `--features html`/`--format html`) — `TypstCompiler::check_startup()`, run by mdcast-server at startup (fails fast) and by the CLI for `--typst-compiler cli`
 │     │  └─ cli_tests.rs  real-`typst`-binary tests (pdf/html/error/diagnostics/@preview refused/output cap/timeout+reap), skip gracefully without one on PATH
 │     ├─ virtual_files.rs  fetch_deduped() + collect_images_for_typst()/collect_layout_assets()
@@ -139,7 +139,7 @@ src/
 embedded/             rust-embed source — keys mirror these paths
 ├─ typst/theme.typ    shared minimalist style every built-in layout imports as `/theme.typ` (tokens, fonts, type scale, fitted tables, code/quote, page chrome) — issue #121
 ├─ typst/layouts/{pdf,pdf-presentation}/{class}.typ
-├─ fonts/             Source Sans 3 (Regular/It/Semibold/Bold) + Source Code Pro (Regular/Bold), static OTF from Adobe's releases, each family with its OFL.txt — `assets::bundled_fonts()`, hidden from `EmbeddedAssets`
+├─ fonts/             Source Sans 3 (Regular/It/Semibold/SemiboldIt/Bold/BoldIt) + Source Code Pro (Regular/Bold), static OTF from Adobe's releases, each family with its OFL.txt — `assets::bundled_fonts()`, hidden from `EmbeddedAssets`
 ├─ revealjs/{dist,plugin}/…  vendored reveal.js 4.6.0 (fonts stripped)
 └─ reference/         reference.{docx,odt,pptx} — real, named styles per class
 ```
@@ -237,9 +237,11 @@ embedded/             rust-embed source — keys mirror these paths
   `typst-html` feature). `Registry`/`Backend` stay untouched — they're
   `Target`-keyed and markdown-shaped, and there is no `Target` variant this
   belongs under. Reuses `/context.typ` and the compiler seam below;
-  does not reuse layouts, fonts, or `ResolvedDoc.assets` (no per-class layout
-  to declare chrome for — a template reaches its own images via sibling
-  files instead).
+  does not reuse layouts, `ResolvedDoc.fonts`, or `ResolvedDoc.assets` (no
+  per-class layout to declare chrome for — a template reaches its own images
+  via sibling files instead). It does get the bundled Source Sans 3 /
+  Source Code Pro faces, in both compiler modes, because those are
+  registered by the compilers themselves (after `TemplateDoc.fonts`).
 - **The Typst compiler is a runtime-selectable seam, not always in-process
   (issue #73).** `backends/typst/compiler/` defines `CompileInputs` (a flat,
   already-resolved virtual filesystem: sources, files, fonts, the main file's
@@ -254,7 +256,8 @@ embedded/             rust-embed source — keys mirror these paths
   materialises `CompileInputs` into a temp directory (`tempfile::TempDir`,
   owner-only permissions, always removed on every return path since the
   guard is held for the whole function) and shells out to `typst compile
-  --root <dir> --font-path <dir>/.mdcast-fonts`, wrapped in
+  --root <dir>/src --font-path <dir>/fonts --font-path <dir>/bundled-fonts`
+  (both beside the root, so a template cannot read them), wrapped in
   `tokio::time::timeout` with an explicit `child.kill().await` (which also
   reaps) on elapse — the thing `spawn_blocking` structurally cannot offer.
   `safe_join` is the one place every path this module writes is checked for
@@ -651,7 +654,10 @@ let artifact = client.render(request::markdown(md, Target::Pdf), &bundle).await?
 
 Every built-in layout of both targets is a few lines over
 `embedded/typst/theme.typ` (`prose(body, size:)`, `page-chrome(..)`,
-`bare-page(..)`, `byline`, `accent-rule`). A layout cannot share helpers by
+`bare-page(..)`, `byline`, `accent-rule`, `toc(depth:)`). With the theme
+registered, `driver_source` emits a `ResolvedDoc.toc` as the theme's `toc`
+(its own chrome-less page) instead of a bare `#outline()` + `#pagebreak()`;
+`build_driver` (pub, used by the dump example) keeps the unthemed form. A layout cannot share helpers by
 importing another layout — the driver compiles only the classes a document
 uses — so the theme is a separate source `TypstBackend::render_to_bytes`
 always registers. Brand keys it reads (all optional): fonts `headline`,
@@ -669,8 +675,9 @@ chains a cached `Vec<Font>` after the declared ones; `cli.rs` writes them to
 a second `--font-path` dir (`bundled-fonts/`) after the declared `fonts/`
 dir — typst-kit loads `--font-path` dirs in order. `svg_outline/font_db.rs`
 loads them into its process-wide db (in-process and the outline child alike,
-same binary) and maps generic `sans-serif` to Source Sans 3. The crate stays
-well under crates.io's 10 MiB (the OTFs are ~1.5 MiB).
+same binary) and maps `sans-serif` → Source Sans 3, `monospace` → Source
+Code Pro; a declared font replaces the cached faces of its family. The crate stays
+well under crates.io's 10 MiB (the OTFs are ~1.9 MiB).
 
 ## Adding a new layout class
 
@@ -969,10 +976,15 @@ well under crates.io's 10 MiB (the OTFs are ~1.5 MiB).
   against the SVG's directory among the compile files, and only
   GIF/JPEG/PNG/WebP accepted (extension first, else magic) — typst rejects
   a linked SVG/SVGZ/PDF, so those are never loaded (nor inflated) here. Fonts:
-  `typst_assets::fonts()` (cached in a `OnceLock` fontdb, `serif` mapped to
-  Libertinus Serif so unknown families still outline) plus the render's
-  declared fonts, built once per render and only if an SVG that may contain
-  text is present — never system fonts. With declared fonts, the first
+  `typst_assets::fonts()` + `assets::bundled_fonts()` (cached in a
+  `OnceLock` fontdb: `sans-serif` and the no-`font-family` default → Source
+  Sans 3, `monospace` → Source Code Pro, `serif` → Libertinus Serif, which
+  usvg also appends to every lookup so unknown families still outline) plus
+  the render's declared fonts, built once per render and only if an SVG
+  that may contain text is present — never system fonts. Every cached face
+  of a declared family is removed before the declared fonts load, since
+  fontdb's `query` keeps the first face on an exact tie and the declared
+  font must win, as in the compile. With declared fonts, the first
   face's family replaces `serif`/`sans-serif`/`cursive`/`fantasy` and
   `Options::font_family`, standing in for typst's fallback to the text font
   active where the image appears (which isn't known before the compile;
@@ -1052,9 +1064,10 @@ well under crates.io's 10 MiB (the OTFs are ~1.5 MiB).
 - `ResolvedDoc.toc: Option<u8>` requests a table of contents at the given
   heading depth — see README's "Table of contents" section for the
   per-target contract. Pandoc gets `--toc --toc-depth=<n>` (docx/odt only —
-  `pandoc.rs::toc_args`); typst's `pdf` target gets a leading
-  `#outline(depth: <n>)` page ahead of the first real page
-  (`typst/mod.rs::build_driver`). `pdf-presentation`/`pptx`/`html-reveal`
+  `pandoc.rs::toc_args`); typst's `pdf` target gets a leading contents
+  page ahead of the first real page (`typst/mod.rs::driver_source`): the
+  theme's chrome-less `toc(depth: <n>)` when `/theme.typ` is registered,
+  else a bare `#outline(depth: <n>)` + `#pagebreak()`. `pdf-presentation`/`pptx`/`html-reveal`
   ignore the request outright — slide decks don't get a TOC.
 - `backends/typst/template.rs::{TemplateDoc, render_template}` (issue #52) is
   the data-driven entry point — see README's "Data-driven template

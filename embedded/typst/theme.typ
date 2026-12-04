@@ -222,3 +222,13 @@
   let parts = (doc-meta.author, doc-meta.date).filter(p => p != "")
   if parts.len() > 0 { text(font: font-body, size: size, fill: ink-muted, parts.join("  ·  ")) }
 }
+
+// The table of contents the driver emits for `ResolvedDoc.toc` (pdf only):
+// a page of its own in the prose style, without chrome — like a cover, it
+// is front matter. The pages after it carry chrome from page 2 as usual.
+#let toc(depth: 3) = bare-page(margin: 20mm, prose({
+  set outline.entry(fill: box(width: 1fr, repeat(gap: 0.25em, text(fill: rule-color)[.])))
+  show outline.entry.where(level: 1): set block(above: 1.1em)
+  show outline.entry.where(level: 1): set text(weight: 600)
+  outline(depth: depth)
+}))

@@ -84,7 +84,7 @@ What you get with no extra config:
 |------|-----------------|---------------------------------------------------------|
 | 1    | `hero`          | Explicit `<page class="hero">` wrapper                  |
 | 2    | `content`       | Default (no rule matched)                               |
-| 3    | `image-full`    | Page body is just one image → shape rule                |
+| 3    | `content`       | Default — a heading beside the image, so no shape rule  |
 | 4    | `callout`       | Body is just a blockquote → shape rule                  |
 | 5    | `thanks`        | Explicit wrapper — no positional `last` rule by default |
 
@@ -324,6 +324,10 @@ surface.
   (`[logo] key = "…"` in `brand.toml`) and/or the frontmatter
   `classification`. `pdf-presentation` slides use the same chrome at slide
   size. `hero`, `thanks` and `image-full` pages carry none.
+- **Table of contents (`pdf`, `--toc-depth N`).** The theme's `toc` helper
+  renders it as a page of its own in the same style, without chrome (like
+  a cover); the pages after it carry chrome as usual. A provider overriding
+  `typst/theme.typ` must export `toc(depth:)`.
 - **Language.** Frontmatter `lang` (`en`, `cs`, `en-GB`, …) sets typst's
   text language (hyphenation, quotes); default `en`, and anything typst
   would reject falls back to `en`.
@@ -355,12 +359,14 @@ accent = "#8a1c1c"
 
 ### Bundled fonts
 
-Source Sans 3 (Regular, Italic, Semibold, Bold) and Source Code Pro
+Source Sans 3 (Regular, Italic, Semibold, Semibold Italic, Bold, Bold
+Italic) and Source Code Pro
 (Regular, Bold) ship inside mdcast under `embedded/fonts/`, from Adobe's
 official releases, under the [SIL Open Font License
 1.1](embedded/fonts/source-sans-3/OFL.txt) (each family's `OFL.txt` sits
-beside its files). They are registered with every typst compile — `library`
-and `cli` compilers alike, and the SVG-outline step — so a PDF looks the same
+beside its files). They are registered with every typst compile — markdown
+and `render-template` renders, `library` and `cli` compilers alike, and the
+SVG-outline step — so a PDF looks the same
 on any host. They are registered *after* `ResolvedDoc.fonts`, so a brand font
 of the same family wins. They are not served through `EmbeddedAssets`: the
 `fonts/` key prefix stays free for your own font files.
@@ -695,15 +701,22 @@ own name and bytes, not the `image()` call.
   already resolved and its attributes normalised, so that idiom does not
   apply to an SVG with text.
 - **Fonts:** glyphs are outlined with typst's bundled fonts (Libertinus
-  Serif, New Computer Modern, DejaVu Sans Mono) plus the document's declared
-  fonts (`ResolvedDoc.fonts` / `TemplateDoc.fonts`). A `font-family` naming
-  none of them, or a generic family (`serif`, `sans-serif`, ...), resolves to
-  the first declared font's family — a stand-in for typst's own fallback to
-  the text font active where the image appears, which isn't known before
-  the compile — or to Libertinus Serif when no fonts are declared
-  (`monospace` stays DejaVu Sans Mono). Characters that face lacks fall back
-  to any bundled/declared face that has them. Unlike typst, system fonts are
-  never consulted, so output doesn't depend on the host.
+  Serif, New Computer Modern, DejaVu Sans Mono), mdcast's bundled Source
+  Sans 3 / Source Code Pro (see "Bundled fonts"), and the document's
+  declared fonts (`ResolvedDoc.fonts` / `TemplateDoc.fonts`). A declared
+  font replaces any bundled face of the same family, so a brand's own
+  "Source Sans 3" wins, as it does in the compile. With declared fonts, a
+  `font-family` naming none of them, or a generic family (`serif`,
+  `sans-serif`, ...), resolves to the first declared font's family — a
+  stand-in for typst's own fallback to the text font active where the image
+  appears, which isn't known before the compile. With none declared:
+  `sans-serif` and a `<text>` with no `font-family` → Source Sans 3 (the
+  built-in layouts' body face), `monospace` → Source Code Pro, `serif` →
+  Libertinus Serif (typst's default) — and so does a family naming nothing
+  available with no generic after it, since usvg appends `serif` to every
+  lookup. Characters that face lacks fall back to any bundled/declared face
+  that has them. Unlike typst, system fonts are never consulted, so output
+  doesn't depend on the host.
 - **Consequence:** SVG text in the PDF is vector shapes, not text — it can't
   be selected, searched or copied. Image size is unchanged.
 - **Linked images** in a rewritten SVG resolve exactly as typst's own
@@ -764,7 +777,7 @@ own idiom:
 | Target                          | Behaviour with `toc: Some(n)`                          |
 |----------------------------------|--------------------------------------------------------|
 | `docx`, `odt`                    | `pandoc --toc --toc-depth=<n>` — a real TOC field/element |
-| `pdf`                            | A leading `#outline(depth: <n>)` page, before page 1    |
+| `pdf`                            | A leading contents page (the theme's `toc`, no chrome), before page 1 |
 | `pdf-presentation`, `pptx`, `html-reveal` | Ignored — slide decks don't get a TOC          |
 
 ```rust
@@ -987,7 +1000,9 @@ cannot offer:
   `MDCAST_TYPST_MAX_OUTPUT_BYTES` (default 256 MiB) *before* it is read into
   memory; a bigger one fails the render.
 - **A sealed-off child.** It runs with `--ignore-system-fonts` (only the
-  fonts the render supplies, plus typst's embedded ones), an empty
+  fonts the render supplies — written to `fonts/` — then mdcast's bundled
+  faces in a second `--font-path`, `bundled-fonts/`, then typst's embedded
+  ones), an empty
   `--package-path`/`--package-cache-path`, and an environment cleared down to
   `PATH`, a `HOME`/`XDG_CACHE_HOME` inside its temp dir, and proxy variables
   pointing at a closed loopback port — so `#import "@preview/…"` fails at
@@ -1118,8 +1133,9 @@ Anything the provider returns `None` for falls through to the next layer.
 
 - Built-in Typst layouts (`hero`, `content`, `thanks`, `image-full`,
   `section-divider`, `callout`) for `pdf` and `pdf-presentation`, sharing
-  `typst/theme.typ`, plus the bundled Source Sans 3 / Source Code Pro fonts
-  (OFL, `embedded/fonts/`) — see "Built-in typst style".
+  `typst/theme.typ` — see "Built-in typst style". (The bundled Source Sans
+  3 / Source Code Pro fonts are compiled into the binary too, but are not
+  served through `EmbeddedAssets`: the typst compilers read them directly.)
 - Minimal reveal.js 4.6.0 distribution (with stripped font imports — falls
   back to system sans-serif).
 - Real, branded pandoc reference docs: `reference.docx`/`reference.odt`
@@ -1595,7 +1611,8 @@ reads are mirrored to disk once:
 ```
 blob mirror                                ≤ MDCAST_MAX_CACHE_BYTES (only blobs a pandoc render or prefill touched)
 + R × ( inputs                             cli: every file the compile sees, written out — the manifest's blobs
-                                           (≤ MDCAST_MAX_CACHE_BYTES), generated SVGs, fonts, /data.json (≤ the
+                                           (≤ MDCAST_MAX_CACHE_BYTES), generated SVGs, fonts (+ ~1.9 MB of bundled
+                                           fonts in bundled-fonts/, every cli compile), /data.json (≤ the
                                            request body, MDCAST_MAX_UPLOAD_BYTES); pandoc: every image, copied
         + output )                         cli: ≤ MDCAST_TYPST_MAX_OUTPUT_BYTES (+1 MiB, RLIMIT_FSIZE);
                                            pandoc: not capped — its size is what the inputs make it
