@@ -1,4 +1,6 @@
-use super::font_db::{DEFAULT_FAMILY, MONOSPACE_FAMILY, bundled_font_db, family_name};
+use super::font_db::{
+    DEFAULT_FAMILY, MONOSPACE_FAMILY, SANS_SERIF_FAMILY, bundled_font_db, family_name,
+};
 use super::*;
 use crate::backends::typst::compiler::{CompileFormat, CompileInputs, TypstCompiler};
 use usvg::fontdb;
@@ -238,6 +240,22 @@ fn brand_font() -> (Vec<u8>, String) {
             (family != DEFAULT_FAMILY && family != MONOSPACE_FAMILY).then_some((f, family))
         })
         .expect("a non-default bundled family")
+}
+
+#[test]
+fn mdcast_bundled_faces_are_in_the_outline_db() {
+    let db = bundled_font_db();
+    for family in ["Source Sans 3", "Source Code Pro"] {
+        assert!(
+            db.faces()
+                .any(|f| f.families.iter().any(|(n, _)| n == family)),
+            "{family} missing"
+        );
+    }
+    assert_eq!(
+        db.family_name(&fontdb::Family::SansSerif),
+        SANS_SERIF_FAMILY
+    );
 }
 
 #[test]

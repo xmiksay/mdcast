@@ -96,6 +96,31 @@ async fn real_binary_compiles_pdf() {
 }
 
 #[tokio::test]
+async fn real_binary_sees_the_bundled_fonts() {
+    let _guard = typst_process_lock().lock().await;
+    let Some(bin) = typst_on_path() else {
+        eprintln!("skipping: no `typst` binary on PATH");
+        return;
+    };
+    let cli = CliCompiler::new(bin, Duration::from_secs(20));
+    let src = "#set text(font: \"Source Sans 3\", fallback: false)\nHello `code`\n\
+               #show raw: set text(font: \"Source Code Pro\")\n`mono`";
+
+    let bytes = cli
+        .compile(inputs(
+            "main.typ",
+            vec![("main.typ", src)],
+            CompileFormat::Pdf,
+        ))
+        .await
+        .unwrap();
+
+    let contains = |needle: &[u8]| bytes.windows(needle.len()).any(|w| w == needle);
+    assert!(contains(b"SourceSans3"), "Source Sans 3 not embedded");
+    assert!(contains(b"SourceCodePro"), "Source Code Pro not embedded");
+}
+
+#[tokio::test]
 async fn real_binary_compiles_html_without_the_typst_html_cargo_feature() {
     let _guard = typst_process_lock().lock().await;
     let Some(bin) = typst_on_path() else {

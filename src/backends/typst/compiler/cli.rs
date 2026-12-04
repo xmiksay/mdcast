@@ -181,15 +181,17 @@ impl CliCompiler {
         restrict_to_owner(dir.path())?;
         let root = dir.path().join("src");
         let fonts = dir.path().join("fonts");
+        let bundled = dir.path().join("bundled-fonts");
         let packages = dir.path().join("packages");
         let home = dir.path().join("home");
-        for d in [&root, &fonts, &packages, &home] {
+        for d in [&root, &fonts, &bundled, &packages, &home] {
             tokio::fs::create_dir(d)
                 .await
                 .with_context(|| format!("create {}", d.display()))?;
         }
 
         write_inputs(&root, &fonts, &inputs).await?;
+        write_bundled_fonts(&bundled).await?;
 
         let output = dir.path().join(match inputs.format {
             CompileFormat::Pdf => "output.pdf",
@@ -203,8 +205,13 @@ impl CliCompiler {
             .arg("compile")
             .arg("--root")
             .arg(&root)
+            // Two dirs, declared fonts first: typst-kit loads `--font-path`
+            // dirs in order into the font book, whose exact-tie break keeps
+            // the first face, so a brand font wins over a bundled one.
             .arg("--font-path")
             .arg(&fonts)
+            .arg("--font-path")
+            .arg(&bundled)
             .arg("--ignore-system-fonts")
             .arg("--package-path")
             .arg(&packages)
@@ -290,6 +297,19 @@ async fn write_inputs(root: &Path, fonts_dir: &Path, inputs: &CompileInputs) -> 
     }
     for (i, bytes) in inputs.fonts.iter().enumerate() {
         let path = fonts_dir.join(format!("font-{i}.{}", sniff_font_extension(bytes)));
+        tokio::fs::write(&path, bytes)
+            .await
+            .with_context(|| format!("write {}", path.display()))?;
+    }
+    Ok(())
+}
+
+/// `crate::assets::bundled_fonts`, flattened to their file names (unique:
+/// the vendored faces are named per family and style).
+async fn write_bundled_fonts(dir: &Path) -> Result<()> {
+    for (key, bytes) in crate::assets::bundled_fonts() {
+        let name = key.rsplit('/').next().unwrap_or(key);
+        let path = dir.join(name);
         tokio::fs::write(&path, bytes)
             .await
             .with_context(|| format!("write {}", path.display()))?;

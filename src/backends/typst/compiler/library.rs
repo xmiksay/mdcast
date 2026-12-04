@@ -4,8 +4,12 @@
 //! `TypstEngine` call. Synchronous; the caller runs this on a blocking
 //! thread (`super::spawn_compile`).
 
+use std::sync::OnceLock;
+
 use anyhow::Result;
+use typst::foundations::Bytes;
 use typst::syntax::{FileId, Source, VirtualPath};
+use typst::text::Font;
 use typst_as_lib::TypstEngine;
 
 use super::{CompileFormat, CompileInputs};
@@ -31,11 +35,18 @@ pub(super) fn compile(inputs: CompileInputs) -> Result<Vec<u8>> {
     // pushes explicit `.fonts(...)` faces into the font book first, so an
     // exact family match resolves to the provider-supplied font even when
     // the same family is also discoverable on the host (FontBook::select's
-    // tie-break keeps the first-inserted candidate).
+    // tie-break keeps the first-inserted candidate). The bundled faces go
+    // after the declared ones for the same reason: a brand font wins a tie.
+    let fonts: Vec<Font> = inputs
+        .fonts
+        .into_iter()
+        .flat_map(|f| Font::iter(Bytes::new(f)))
+        .chain(bundled_typst_fonts().iter().cloned())
+        .collect();
     let engine = TypstEngine::builder()
         .with_static_source_file_resolver(sources)
         .with_static_file_resolver(file_refs)
-        .fonts(inputs.fonts)
+        .fonts(fonts)
         .search_fonts_with(typst_as_lib::typst_kit_options::TypstKitFontOptions::default())
         .build();
 
@@ -52,6 +63,18 @@ pub(super) fn compile(inputs: CompileInputs) -> Result<Vec<u8>> {
         }
         CompileFormat::Html => compile_html(&engine, &inputs.main, &lookup),
     }
+}
+
+/// `crate::assets::bundled_fonts`, parsed once per process — a `Font` is a
+/// cheap `Arc` clone.
+fn bundled_typst_fonts() -> &'static [Font] {
+    static FONTS: OnceLock<Vec<Font>> = OnceLock::new();
+    FONTS.get_or_init(|| {
+        crate::assets::bundled_fonts()
+            .iter()
+            .flat_map(|(_, b)| Font::iter(Bytes::new(b.clone())))
+            .collect()
+    })
 }
 
 #[cfg(feature = "typst-html")]
