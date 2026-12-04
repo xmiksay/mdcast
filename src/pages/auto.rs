@@ -8,6 +8,8 @@
 //!
 //! Shape rules are placed *above* positional so that, say, a single-image
 //! cover page still becomes `image-full` instead of being forced into `hero`.
+//! The default `AutoLayout` has no positional classes (issue #121) — they
+//! apply only when a brand's `[auto_layout]` sets `first`/`last`.
 //! The author can always override either by adding an explicit class.
 
 use pulldown_cmark::{Event, HeadingLevel, Options, Parser, Tag};
@@ -147,6 +149,15 @@ mod tests {
         AutoLayout::default()
     }
 
+    /// The pre-#121 positional rules, as a brand opts back into them.
+    fn positional_cfg() -> AutoLayout {
+        AutoLayout {
+            first: Some("hero".to_string()),
+            last: Some("thanks".to_string()),
+            ..AutoLayout::default()
+        }
+    }
+
     fn raw(class: Option<&str>, body: &str) -> RawPage {
         RawPage {
             explicit_class: class.map(str::to_string),
@@ -169,7 +180,7 @@ mod tests {
                 raw(None, "middle\n"),
                 raw(None, "bye\n"),
             ],
-            &cfg(),
+            &positional_cfg(),
         );
         assert_eq!(pages[0].class, "hero");
         assert_eq!(pages[0].origin, PageOrigin::AutoPositional);
@@ -219,8 +230,38 @@ mod tests {
     }
 
     #[test]
+    fn default_has_no_positional_classes() {
+        let pages = classify(
+            vec![raw(None, "intro"), raw(None, "middle"), raw(None, "bye")],
+            &cfg(),
+        );
+        for page in &pages {
+            assert_eq!(page.class, "content");
+            assert_eq!(page.origin, PageOrigin::AutoDefault);
+        }
+    }
+
+    #[test]
+    fn single_page_doc_is_content_by_default() {
+        let pages = classify(vec![raw(None, "# CV\n\nhello")], &cfg());
+        assert_eq!(pages[0].class, "content");
+        assert_eq!(pages[0].origin, PageOrigin::AutoDefault);
+    }
+
+    #[test]
+    fn explicit_hero_still_wins_by_default() {
+        let pages = classify(
+            vec![raw(Some("hero"), "# Title"), raw(None, "body")],
+            &cfg(),
+        );
+        assert_eq!(pages[0].class, "hero");
+        assert_eq!(pages[0].origin, PageOrigin::Explicit);
+        assert_eq!(pages[1].class, "content");
+    }
+
+    #[test]
     fn single_page_doc_uses_first_not_last() {
-        let pages = classify(vec![raw(None, "hello")], &cfg());
+        let pages = classify(vec![raw(None, "hello")], &positional_cfg());
         assert_eq!(pages[0].class, "hero");
     }
 
@@ -243,7 +284,7 @@ mod tests {
 
     #[test]
     fn empty_page_without_rule_falls_through_to_positional() {
-        let pages = classify(vec![raw(None, "   \n"), raw(None, "b")], &cfg());
+        let pages = classify(vec![raw(None, "   \n"), raw(None, "b")], &positional_cfg());
         assert_eq!(pages[0].class, "hero");
         assert_eq!(pages[0].origin, PageOrigin::AutoPositional);
     }

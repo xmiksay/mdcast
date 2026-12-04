@@ -1,20 +1,19 @@
-// Title slide. Reads `doc-meta` / `brand` from the driver-injected context
-// (README: "Typst layout context") — no metadata/brand means the accent
-// falls back to white and the font to the prior hardcoded default.
-#import "/context.typ": doc-meta, brand-color, brand-font
+// Title slide: white, a large title under the accent rule, then the author
+// and date from the frontmatter. No chrome.
+#import "/theme.typ": accent-rule, bare-page, byline, ink-muted, prose
 
-#let layout(body) = [
-  #set page(paper: "presentation-16-9", margin: 2cm, fill: rgb("#0b1d3a"))
-  #set text(font: brand-font("sans", default: "New Computer Modern"), fill: white)
-  #align(center + horizon)[
-    #text(size: 48pt, weight: "bold", fill: brand-color("accent", default: white))[#eval(body, mode: "markup")]
-    #if doc-meta.author != "" or doc-meta.date != "" [
-      #v(0.5cm)
-      #text(size: 18pt)[
-        #doc-meta.author
-        #if doc-meta.author != "" and doc-meta.date != "" [ · ]
-        #doc-meta.date
-      ]
-    ]
-  ]
-]
+#let layout(body) = bare-page(paper: "presentation-16-9", margin: (x: 26mm, y: 20mm), {
+  v(1fr)
+  prose(size: 20pt, {
+    set text(fill: ink-muted)
+    show heading.where(level: 1): it => block(below: 18pt, {
+      accent-rule(width: 22mm, weight: 3pt)
+      v(16pt)
+      text(size: 46pt, it.body)
+    })
+    eval(body, mode: "markup")
+  })
+  v(12pt)
+  byline(16pt)
+  v(1.4fr)
+})

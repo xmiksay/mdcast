@@ -7,34 +7,37 @@ title: Hello, mdcast
 author: You
 ---
 
-<page class="hero">
-
 # Hello, mdcast
 
-Write Markdown here, pick a target, press **Build** (Ctrl+Enter).
+Write Markdown here, pick a target, press **Build** (Ctrl+Enter). Links
+look like [this one](#), in the accent colour.
 
-</page>
+## What a page can hold
 
-## Pages and classes
-
-A \`---\` thematic break starts a new page. Wrap a page in
-\`<page class="NAME">…</page>\` to choose its layout class explicitly.
+| Element | Markdown           | Notes                                  |
+|---------|--------------------|----------------------------------------|
+| Table   | pipes and dashes   | Columns are fitted to their content    |
+| Code    | fenced, \`inline\`   | On a light surface, in Source Code Pro |
+| Quote   | \`> text\`           | A thin accent rule on the left         |
 
 - Files live in this browser only (IndexedDB) — nothing is stored on the server.
-- Add images with **Upload** or drag & drop, then reference them by path:
-  \`![logo](img/logo.png)\`.
-- A \`brand.toml\` next to (or above) this document is sent as its brand.
+- Reference uploaded images by path: \`![logo](img/logo.png)\`.
+- A \`brand.toml\` next to (or above) this document sets colours, fonts and a logo.
 
----
+> A \`---\` thematic break starts a new page; \`<page class="hero">…</page>\`
+> picks a layout class explicitly.
 
-## Diagrams
-
-\`\`\`mermaid
-flowchart LR
-  md[Markdown] --> mdcast --> pdf[PDF / DOCX / slides]
+\`\`\`rust
+fn main() {
+    println!("hello, mdcast");
+}
 \`\`\`
 
 ---
 
-# Thanks
+<page class="thanks">
+
+Thanks for trying **mdcast**.
+
+</page>
 `;

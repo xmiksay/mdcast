@@ -23,4 +23,6 @@
 
 ---
 
+<page class="thanks">
 Closing remarks and next steps.
+</page>

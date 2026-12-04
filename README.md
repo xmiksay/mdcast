@@ -73,7 +73,9 @@ You'll get a single self-contained `slides.html` you can open in any browser.
 
 ---
 
+<page class="thanks">
 Closing remarks and next steps.
+</page>
 ```
 
 What you get with no extra config:
@@ -82,9 +84,9 @@ What you get with no extra config:
 |------|-----------------|---------------------------------------------------------|
 | 1    | `hero`          | Explicit `<page class="hero">` wrapper                  |
 | 2    | `content`       | Default (no rule matched)                               |
-| 3    | `image-full`    | Page body is just one image → shape rule                |
+| 3    | `content`       | Default — a heading beside the image, so no shape rule  |
 | 4    | `callout`       | Body is just a blockquote → shape rule                  |
-| 5    | `thanks`        | Last page, no explicit class → positional rule          |
+| 5    | `thanks`        | Explicit wrapper — no positional `last` rule by default |
 
 Run `mdcast explain slides.md` to print this table for any file.
 
@@ -122,10 +124,17 @@ auto-classifier then fills in a class:
 1. **Explicit class** (from a wrapper) — always wins.
 2. **Content shape** — `single_h1_only` → `section-divider`,
    `single_image_only` → `image-full`, `single_blockquote_only` → `callout`.
-3. **Positional** — first page → `hero`, last page → `thanks`.
+3. **Positional** — `first`/`last` page classes, **off by default**.
 4. **Default** — `content`.
 
-All rules live in `brand.toml`:
+> **Changed in issue #121:** the default `[auto_layout]` used to set
+> `first = "hero"` and `last = "thanks"`, so a one-page document (a CV, a
+> memo) rendered as a cover. It now sets neither: `hero` and `thanks` come
+> only from an explicit `<page class=…>` wrapper or from a brand that opts
+> back in, as below. The shape rules are unchanged.
+
+All rules live in `brand.toml` (this example opts back into the positional
+classes):
 
 ```toml
 [auto_layout]
@@ -156,8 +165,9 @@ class = "image-full"
 A class name resolves to a *different template per target*. The same
 `<page class="hero">` produces:
 
-- a centred large-type cover **in PDF** (via `typst/layouts/pdf/hero.typ`)
-- a dark-background title slide **in PDF-presentation** (via
+- a white cover with a large title under a short accent rule **in PDF** (via
+  `typst/layouts/pdf/hero.typ`)
+- the same title slide **in PDF-presentation** (via
   `typst/layouts/pdf-presentation/hero.typ`)
 - a `<section class="hero">` **in reveal.js** (styled by the theme CSS)
 - a `Hero` paragraph-style **in DOCX/ODT** (from the reference doc)
@@ -202,7 +212,8 @@ width = "120px"          # optional
 The backend fetches `key` through the `AssetProvider`, embeds it as a data
 URI, and overlays it on every slide via `position: fixed`. A key missing from
 the provider logs a `tracing::warn!` and the render proceeds without a logo —
-never a hard failure.
+never a hard failure. The typst targets read the same `key` (not `position`
+or `width`) for the built-in page header — see "Built-in typst style".
 
 **Per-class CSS escape hatch.** Slides already carry `{.<class>}` from the
 page's class (`<section class="hero">` etc.), so hand-written CSS can target
@@ -277,13 +288,10 @@ plain `layout(body)` signature keep working with no changes:
   → family string) mirror `BrandSpec` from `brand.toml` as-is — `rgb(...)`
   the palette values yourself, or use `brand-color(key, default: ...)`, which
   does that for you and returns `default` for a missing key.
-- The built-in `hero` and `content` layouts (both targets) already use this:
-  `hero` centres `doc-meta.author`/`.date` under the title and themes it via
-  `brand-color("accent", ...)` / `brand-font("sans", ...)`; `content` renders
-  a running header with `doc-meta.title` and a `classification` extra key
-  when either is set. A document with no frontmatter and no `brand.toml`
-  renders identically to before this existed — every accessor's default
-  reproduces the prior hardcoded value.
+- `brand.logo` is the provider key of `brand.toml`'s `[logo]` (`""` without
+  one). The backend fetches it like a declared `ResolvedDoc.assets` entry,
+  so `asset-path(brand.logo)` resolves it with no `--layout-asset` needed.
+- The built-in layouts use all of this — see "Built-in typst style" below.
 - `asset-path(key, default: none)` resolves a `ResolvedDoc.assets` entry —
   each `AssetRef { key }` is fetched through the same `AssetProvider` as
   everything else and registered as a virtual file, so a layout reaches it
@@ -295,6 +303,73 @@ plain `layout(body)` signature keep working with no changes:
   This is layout chrome, distinct from `images.rs`'s page-body image
   resolution: an asset here isn't referenced from markdown, and pandoc
   targets ignore `ResolvedDoc.assets` entirely.
+
+## Built-in typst style
+
+Every built-in class of both typst targets imports one shared file,
+`/theme.typ` (asset key `typst/theme.typ`, registered with every markdown
+compile — a layout cannot import another layout, because mdcast compiles
+only the layouts a document uses). Override that key in your provider to
+restyle every class at once, or override a single
+`typst/layouts/{target}/{class}.typ`.
+
+The style is minimalist: ink text, one accent colour used only for links and
+thin rules (a short rule above each `#` heading), hairline tables whose
+column widths are fitted to their content, code and blockquotes on a light
+surface.
+
+- **Page chrome (`pdf`).** Nothing on page 1. From page 2, a thin footer
+  with the frontmatter `title` on the left and `N / M` on the right, and a
+  header only when there is something to show: the brand logo
+  (`[logo] key = "…"` in `brand.toml`) and/or the frontmatter
+  `classification`. `pdf-presentation` slides use the same chrome at slide
+  size. `hero`, `thanks` and `image-full` pages carry none.
+- **Table of contents (`pdf`, `--toc-depth N`).** The theme's `toc` helper
+  renders it as a page of its own in the same style, without chrome (like
+  a cover); the pages after it carry chrome as usual. A provider overriding
+  `typst/theme.typ` must export `toc(depth:)`.
+- **Language.** Frontmatter `lang` (`en`, `cs`, `en-GB`, …) sets typst's
+  text language (hyphenation, quotes); default `en`, and anything typst
+  would reject falls back to `en`.
+- **Classes.** `hero`: white cover, large title, then author · date.
+  `section-divider`/`callout`: centred. `thanks`: the page's own content,
+  centred and large (no built-in "Thank you"). `image-full`: the image
+  fitted to the page, no margin.
+
+Brand keys the theme reads — all optional:
+
+| Kind    | Key         | Default                                    |
+|---------|-------------|--------------------------------------------|
+| fonts   | `body`      | `sans`, else Source Sans 3                 |
+| fonts   | `headline`  | the body font                              |
+| fonts   | `mono`      | Source Code Pro, then DejaVu Sans Mono     |
+| palette | `ink`       | `#1b1f24` — text                           |
+| palette | `ink-muted` | `#5c6670` — secondary text, chrome         |
+| palette | `accent`    | `#1f4e8c` — links and thin rules           |
+| palette | `rule`      | `#d4d8dd` — table hairlines, footer rule   |
+| palette | `surface`   | `#f3f4f6` — code and blockquote background |
+
+```toml
+[fonts]
+body = "Inter"
+
+[palette]
+accent = "#8a1c1c"
+```
+
+### Bundled fonts
+
+Source Sans 3 (Regular, Italic, Semibold, Semibold Italic, Bold, Bold
+Italic) and Source Code Pro
+(Regular, Bold) ship inside mdcast under `embedded/fonts/`, from Adobe's
+official releases, under the [SIL Open Font License
+1.1](embedded/fonts/source-sans-3/OFL.txt) (each family's `OFL.txt` sits
+beside its files). They are registered with every typst compile — markdown
+and `render-template` renders, `library` and `cli` compilers alike, and the
+SVG-outline step — so a PDF looks the same
+on any host. They are registered *after* `ResolvedDoc.fonts`, so a brand font
+of the same family wins. They are not served through `EmbeddedAssets`: the
+`fonts/` key prefix stays free for your own font files.
 
 ## Brand fonts (self-contained PDFs)
 
@@ -626,15 +701,23 @@ own name and bytes, not the `image()` call.
   already resolved and its attributes normalised, so that idiom does not
   apply to an SVG with text.
 - **Fonts:** glyphs are outlined with typst's bundled fonts (Libertinus
-  Serif, New Computer Modern, DejaVu Sans Mono) plus the document's declared
-  fonts (`ResolvedDoc.fonts` / `TemplateDoc.fonts`). A `font-family` naming
-  none of them, or a generic family (`serif`, `sans-serif`, ...), resolves to
-  the first declared font's family — a stand-in for typst's own fallback to
-  the text font active where the image appears, which isn't known before
-  the compile — or to Libertinus Serif when no fonts are declared
-  (`monospace` stays DejaVu Sans Mono). Characters that face lacks fall back
-  to any bundled/declared face that has them. Unlike typst, system fonts are
-  never consulted, so output doesn't depend on the host.
+  Serif, New Computer Modern, DejaVu Sans Mono), mdcast's bundled Source
+  Sans 3 / Source Code Pro (see "Bundled fonts"), and the document's
+  declared fonts (`ResolvedDoc.fonts` / `TemplateDoc.fonts`). A declared
+  face replaces a bundled face of the same family *and* variant (style,
+  weight, stretch), so a brand's own "Source Sans 3" Regular wins, as it
+  does in the compile, while the bundled Bold still serves bold labels. With declared fonts, a
+  `font-family` naming none of them, or a generic family (`serif`,
+  `sans-serif`, ...), resolves to the first declared font's family — a
+  stand-in for typst's own fallback to the text font active where the image
+  appears, which isn't known before the compile. With none declared:
+  `sans-serif` and a `<text>` with no `font-family` → Source Sans 3 (the
+  built-in layouts' body face), `monospace` → Source Code Pro, `serif` →
+  Libertinus Serif (typst's default) — and so does a family naming nothing
+  available with no generic after it, since usvg appends `serif` to every
+  lookup. Characters that face lacks fall back to any bundled/declared face
+  that has them. Unlike typst, system fonts are never consulted, so output
+  doesn't depend on the host.
 - **Consequence:** SVG text in the PDF is vector shapes, not text — it can't
   be selected, searched or copied. Image size is unchanged.
 - **Linked images** in a rewritten SVG resolve exactly as typst's own
@@ -695,7 +778,7 @@ own idiom:
 | Target                          | Behaviour with `toc: Some(n)`                          |
 |----------------------------------|--------------------------------------------------------|
 | `docx`, `odt`                    | `pandoc --toc --toc-depth=<n>` — a real TOC field/element |
-| `pdf`                            | A leading `#outline(depth: <n>)` page, before page 1    |
+| `pdf`                            | A leading contents page (the theme's `toc`, no chrome), before page 1 |
 | `pdf-presentation`, `pptx`, `html-reveal` | Ignored — slide decks don't get a TOC          |
 
 ```rust
@@ -918,7 +1001,9 @@ cannot offer:
   `MDCAST_TYPST_MAX_OUTPUT_BYTES` (default 256 MiB) *before* it is read into
   memory; a bigger one fails the render.
 - **A sealed-off child.** It runs with `--ignore-system-fonts` (only the
-  fonts the render supplies, plus typst's embedded ones), an empty
+  fonts the render supplies — written to `fonts/` — then mdcast's bundled
+  faces in a second `--font-path`, `bundled-fonts/`, then typst's embedded
+  ones), an empty
   `--package-path`/`--package-cache-path`, and an environment cleared down to
   `PATH`, a `HOME`/`XDG_CACHE_HOME` inside its temp dir, and proxy variables
   pointing at a closed loopback port — so `#import "@preview/…"` fails at
@@ -1048,7 +1133,10 @@ Anything the provider returns `None` for falls through to the next layer.
 `EmbeddedAssets` is always at the bottom and ships:
 
 - Built-in Typst layouts (`hero`, `content`, `thanks`, `image-full`,
-  `section-divider`, `callout`) for `pdf` and `pdf-presentation`.
+  `section-divider`, `callout`) for `pdf` and `pdf-presentation`, sharing
+  `typst/theme.typ` — see "Built-in typst style". (The bundled Source Sans
+  3 / Source Code Pro fonts are compiled into the binary too, but are not
+  served through `EmbeddedAssets`: the typst compilers read them directly.)
 - Minimal reveal.js 4.6.0 distribution (with stripped font imports — falls
   back to system sans-serif).
 - Real, branded pandoc reference docs: `reference.docx`/`reference.odt`
@@ -1524,7 +1612,8 @@ reads are mirrored to disk once:
 ```
 blob mirror                                ≤ MDCAST_MAX_CACHE_BYTES (only blobs a pandoc render or prefill touched)
 + R × ( inputs                             cli: every file the compile sees, written out — the manifest's blobs
-                                           (≤ MDCAST_MAX_CACHE_BYTES), generated SVGs, fonts, /data.json (≤ the
+                                           (≤ MDCAST_MAX_CACHE_BYTES), generated SVGs, fonts (+ ~1.9 MB of bundled
+                                           fonts in bundled-fonts/, every cli compile), /data.json (≤ the
                                            request body, MDCAST_MAX_UPLOAD_BYTES); pandoc: every image, copied
         + output )                         cli: ≤ MDCAST_TYPST_MAX_OUTPUT_BYTES (+1 MiB, RLIMIT_FSIZE);
                                            pandoc: not capped — its size is what the inputs make it

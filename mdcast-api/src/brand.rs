@@ -22,11 +22,10 @@ pub struct BrandSpec {
     pub palette: BTreeMap<String, String>,
     #[serde(default)]
     pub fonts: BTreeMap<String, String>,
-    /// Optional logo overlaid on every reveal.js slide (issue #57). `None`
-    /// (the default, and what an existing `brand.toml` with no `[logo]`
-    /// table parses to) means no overlay — pandoc's html-reveal arm skips
-    /// the fetch/embed entirely, so output stays byte-identical to before
-    /// this field existed.
+    /// Optional logo: overlaid on every reveal.js slide (issue #57), and in
+    /// the built-in typst layouts' page header (issue #121). `None` (the
+    /// default, and what a `brand.toml` with no `[logo]` table parses to)
+    /// means no logo anywhere.
     #[serde(default)]
     pub logo: Option<LogoSpec>,
 }
@@ -46,11 +45,12 @@ impl BrandSpec {
     }
 }
 
-/// A brand logo to overlay on every reveal.js slide. `key` is an
-/// `AssetProvider` key — the same namespace page-body image refs use — fetched
-/// by the pandoc backend and embedded as a data URI (see
-/// `backends/reveal_brand.rs`). Typst layouts have their own logo mechanism
-/// (`ResolvedDoc.assets` + `asset-path`) and ignore this field.
+/// A brand logo. `key` is an `AssetProvider` key — the same namespace
+/// page-body image refs use. reveal.js: fetched by the pandoc backend and
+/// overlaid on every slide as a data URI (see `backends/reveal_brand.rs`).
+/// Typst: fetched as a layout asset and exposed as `brand.logo`, so the
+/// built-in layouts put it in the page header (issue #121); `position` and
+/// `width` are reveal.js-only.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LogoSpec {
     pub key: String,
@@ -86,8 +86,11 @@ pub struct AutoLayout {
 impl Default for AutoLayout {
     fn default() -> Self {
         Self {
-            first: Some("hero".to_string()),
-            last: Some("thanks".to_string()),
+            // No positional classes (issue #121): `hero`/`thanks` come only
+            // from an explicit `<page class=…>` or a brand's own
+            // `[auto_layout]`, so a one-page document is never a cover.
+            first: None,
+            last: None,
             default: "content".to_string(),
             rules: vec![
                 AutoRule {
@@ -132,8 +135,8 @@ mod tests {
     fn auto_layout_default_rule_set() {
         let auto = AutoLayout::default();
 
-        assert_eq!(auto.first, Some("hero".to_string()));
-        assert_eq!(auto.last, Some("thanks".to_string()));
+        assert_eq!(auto.first, None);
+        assert_eq!(auto.last, None);
         assert_eq!(auto.default, "content");
         assert_eq!(
             auto.rules,

@@ -1,11 +1,7 @@
-// Closing slide.
+// Closing slide: the slide's own content, centred and large. No chrome.
+#import "/theme.typ": bare-page, prose
 
-#let layout(body) = [
-  #set page(paper: "presentation-16-9", margin: 2cm, fill: rgb("#0b1d3a"))
-  #set text(font: "New Computer Modern", fill: white)
-  #align(center + horizon)[
-    #text(size: 56pt, weight: "bold")[Thank you]
-    #v(1cm)
-    #text(size: 24pt)[#eval(body, mode: "markup")]
-  ]
-]
+#let layout(body) = bare-page(paper: "presentation-16-9", margin: 24mm, align(
+  center + horizon,
+  prose(size: 26pt, eval(body, mode: "markup")),
+))

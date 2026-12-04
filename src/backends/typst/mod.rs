@@ -12,10 +12,11 @@
 //! `Cli` mode it's a child process instead, which is what makes it killable
 //! (see `compiler/cli.rs`).
 //!
-//! Three kinds of files reach the compiler: the per-class layout sources, the
+//! Four kinds of files reach the compiler: the per-class layout sources, the
+//! shared `/theme.typ` the built-in layouts import ([`THEME_KEY`]), the
 //! synthetic `/context.typ`, and virtual files resolved by `virtual_files` —
-//! images found by scanning page bodies plus `ResolvedDoc.assets`, the latter
-//! for chrome a layout owns directly (a logo, a background) rather than
+//! images found by scanning page bodies plus `ResolvedDoc.assets` (and the
+//! brand logo), the latter for chrome a layout owns directly rather than
 //! something referenced from markdown.
 
 use anyhow::{Context, Result, bail};
@@ -24,12 +25,12 @@ use futures::future::try_join_all;
 use futures::try_join;
 
 use crate::assets::{AssetProvider, BoxFuture};
-use crate::pages::Page;
-use crate::{Backend, RenderedArtifact, ResolvedDoc, Target};
+use crate::{AssetRef, Backend, RenderedArtifact, ResolvedDoc, Target};
 
 mod compiler;
 mod context;
 mod diagnostics;
+mod driver;
 mod fonts;
 mod markdown;
 mod svg_outline;
@@ -43,9 +44,10 @@ pub use compiler::{
 use compiler::{CompileFormat, CompileInputs};
 use context::{CONTEXT_VIRTUAL_PATH, build_context_source};
 pub use diagnostics::CompileDiagnostics;
+pub use driver::build_driver;
+use driver::{driver_source, sanitize_class};
 use fonts::collect_fonts;
 pub use markdown::md_to_typst;
-use markdown::typst_string;
 use svg_outline::outline_svgs;
 #[doc(hidden)]
 pub use svg_outline::run_child as run_outline_child;
@@ -72,6 +74,14 @@ pub async fn outline_svg_files(
     let outlined = outline_svgs(files, fonts, compiler).await?;
     Ok((outlined.files, outlined.dropped))
 }
+
+/// The shared style every built-in layout of both targets imports (issue
+/// #121) — tokens, type scale, table/code/quote rules, page chrome. Registered
+/// with every markdown compile like `/context.typ`, because a layout can only
+/// import what is compiled and the driver compiles only the layouts a
+/// document uses. A provider may override it to restyle every class at once.
+pub const THEME_KEY: &str = "typst/theme.typ";
+const THEME_VIRTUAL_PATH: &str = "theme.typ";
 
 pub struct TypstBackend {
     target: Target,
@@ -132,12 +142,24 @@ impl Backend for TypstBackend {
             let mut classes: Vec<&str> = doc.pages.iter().map(|p| p.class.as_str()).collect();
             classes.sort();
             classes.dedup();
-            let layouts: Vec<(String, Vec<u8>)> = try_join_all(
-                classes
-                    .iter()
-                    .map(|c| Self::fetch_layout(assets, tdir, c, "content")),
-            )
-            .await?;
+            let (layouts, theme) = try_join!(
+                try_join_all(
+                    classes
+                        .iter()
+                        .map(|c| Self::fetch_layout(assets, tdir, c, "content")),
+                ),
+                assets.get(THEME_KEY),
+            )?;
+
+            // The brand logo is layout chrome like any declared asset (issue
+            // #121): fetched the same way, so `asset-path(brand.logo)`
+            // resolves it in a layout.
+            let mut layout_assets = doc.assets.clone();
+            if let Some(logo) = &doc.brand.0.logo {
+                layout_assets.push(AssetRef {
+                    key: logo.key.clone(),
+                });
+            }
 
             // Resolve page-body image refs and declared layout assets (logos,
             // backgrounds — chrome the layout owns, not the page body)
@@ -147,7 +169,7 @@ impl Backend for TypstBackend {
             // instead of failing the whole compile.
             let ((mut image_map, mut virtual_files), (mut asset_map, asset_files), fonts) = try_join!(
                 collect_images_for_typst(&doc.pages, assets, self.target),
-                collect_layout_assets(&doc.assets, assets),
+                collect_layout_assets(&layout_assets, assets),
                 collect_fonts(&doc.fonts, assets),
             )?;
             virtual_files.extend(asset_files);
@@ -177,12 +199,19 @@ impl Backend for TypstBackend {
 
             // Build the driver source and the doc-meta/brand/assets context
             // that layouts can optionally `#import "/context.typ": ...`.
-            let driver = build_driver(&doc.pages, &typst_bodies, toc_depth);
+            let driver = driver_source(&doc.pages, &typst_bodies, toc_depth, theme.is_some());
             let context_source = build_context_source(&doc.meta, &doc.brand.0, &asset_map);
 
-            let mut sources: Vec<(String, String)> = Vec::with_capacity(layouts.len() + 2);
+            let mut sources: Vec<(String, String)> = Vec::with_capacity(layouts.len() + 3);
             sources.push((CONTEXT_VIRTUAL_PATH.to_string(), context_source));
             sources.push(("main.typ".to_string(), driver));
+            // Absent from a provider stack without the embedded catalog: only
+            // the built-in layouts import it, and they are absent too then.
+            if let Some(theme) = theme {
+                let src = String::from_utf8(theme.to_vec())
+                    .with_context(|| format!("{THEME_KEY} is not valid UTF-8"))?;
+                sources.push((THEME_VIRTUAL_PATH.to_string(), src));
+            }
             for (class, bytes) in layouts {
                 let path = format!("layouts/{}.typ", sanitize_class(&class));
                 let src = String::from_utf8(bytes)
@@ -248,95 +277,5 @@ fn target_dir(target: Target) -> &'static str {
         Target::Pdf => "pdf",
         Target::PdfPresentation => "pdf-presentation",
         _ => unreachable!("typst backend only handles pdf and pdf-presentation"),
-    }
-}
-
-pub fn build_driver(pages: &[Page], typst_bodies: &[String], toc_depth: Option<u8>) -> String {
-    let mut s = String::new();
-
-    // Import every used layout once under a sanitized alias.
-    let mut classes: Vec<&str> = pages.iter().map(|p| p.class.as_str()).collect();
-    classes.sort();
-    classes.dedup();
-    for class in &classes {
-        s.push_str(&format!(
-            "#import \"layouts/{}.typ\": layout as {}\n",
-            sanitize_class(class),
-            alias_for(class),
-        ));
-    }
-    s.push('\n');
-
-    // Rendered as its own page ahead of the document body — a bare
-    // `#outline()` call would otherwise share the first page's flow (and
-    // that page's own `#set page(...)`) since none of the per-class layouts
-    // are wrapped in anything that starts a fresh page on their own.
-    if let Some(depth) = toc_depth {
-        s.push_str(&format!("#outline(depth: {depth})\n#pagebreak()\n\n"));
-    }
-
-    // One call per page. The body is a typst-markup string; the layout calls
-    // `eval(body, mode: "markup")` to actually parse and lay it out.
-    for (page, body) in pages.iter().zip(typst_bodies) {
-        let alias = alias_for(&page.class);
-        let escaped = typst_string(body);
-        s.push_str(&format!("#{alias}({escaped})\n"));
-    }
-    s
-}
-
-fn alias_for(class: &str) -> String {
-    let mut out = String::from("layout_");
-    for c in class.chars() {
-        if c.is_ascii_alphanumeric() {
-            out.push(c)
-        } else {
-            out.push('_')
-        }
-    }
-    out
-}
-
-/// Flatten a page/layout class name into a safe typst import path segment.
-/// Distinct from `images::sanitize_key` (image provider keys) — different
-/// input domain, kept separate deliberately rather than reused.
-fn sanitize_class(class: &str) -> String {
-    class.replace(['/', '\\'], "_")
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::pages::PageOrigin;
-
-    fn p(class: &str, body: &str) -> Page {
-        Page {
-            class: class.into(),
-            body: body.into(),
-            origin: PageOrigin::Explicit,
-        }
-    }
-
-    #[test]
-    fn no_toc_request_omits_outline() {
-        let pages = vec![p("content", "# Hi")];
-        let bodies = vec!["= Hi".to_string()];
-        let driver = build_driver(&pages, &bodies, None);
-        assert!(!driver.contains("#outline"));
-    }
-
-    #[test]
-    fn toc_request_emits_outline_with_requested_depth_before_pages() {
-        let pages = vec![p("content", "# Hi")];
-        let bodies = vec!["= Hi".to_string()];
-        let driver = build_driver(&pages, &bodies, Some(2));
-        assert!(driver.contains("#outline(depth: 2)"), "{driver}");
-        assert!(driver.contains("#pagebreak()"), "{driver}");
-        let outline_pos = driver.find("#outline").unwrap();
-        let page_call_pos = driver.find("#layout_content").unwrap();
-        assert!(
-            outline_pos < page_call_pos,
-            "outline must precede the first page's layout call:\n{driver}"
-        );
     }
 }

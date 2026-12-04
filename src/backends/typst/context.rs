@@ -45,6 +45,10 @@ pub fn build_context_source(
 
     s.push_str("#let brand = (\n");
     s.push_str(&dict_entry("name", &brand.name));
+    // The logo's provider key ("" without one): `asset-path(brand.logo)`
+    // resolves it, since the backend fetches it as a layout asset.
+    let logo = brand.logo.as_ref().map_or("", |l| l.key.as_str());
+    s.push_str(&dict_entry("logo", logo));
     s.push_str(&format!("  {}\n", nested_dict("palette", &brand.palette)));
     s.push_str(&format!("  {}\n", nested_dict("fonts", &brand.fonts)));
     s.push_str(")\n\n");
@@ -111,6 +115,23 @@ mod tests {
         assert!(out.contains("#let brand-font"));
         assert!(out.contains("#let assets = ("));
         assert!(out.contains("#let asset-path"));
+    }
+
+    #[test]
+    fn brand_logo_key_is_exposed_or_empty() {
+        let none =
+            build_context_source(&DocMeta::default(), &BrandSpec::default(), &BTreeMap::new());
+        assert!(none.contains(r#""logo": "","#), "{none}");
+        let brand = BrandSpec {
+            logo: Some(crate::brand::LogoSpec {
+                key: "img/logo.svg".to_string(),
+                position: Default::default(),
+                width: None,
+            }),
+            ..Default::default()
+        };
+        let out = build_context_source(&DocMeta::default(), &brand, &BTreeMap::new());
+        assert!(out.contains(r#""logo": "img/logo.svg","#), "{out}");
     }
 
     #[test]

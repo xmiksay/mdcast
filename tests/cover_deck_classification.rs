@@ -23,7 +23,7 @@ fn cover_deck_per_page_classification() {
         ("image-full", PageOrigin::AutoShape),      // ![…](…)
         ("callout", PageOrigin::AutoShape),         // > quote
         ("two-column", PageOrigin::Explicit),       // <page class="two-column">
-        ("thanks", PageOrigin::AutoPositional),     // last page, no class
+        ("content", PageOrigin::AutoDefault), // last page, no class (no positional default, #121)
     ];
 
     assert_eq!(

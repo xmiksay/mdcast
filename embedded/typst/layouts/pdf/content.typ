@@ -1,24 +1,7 @@
-// Default page layout. Body is a raw markdown string — v1 typesets it as
-// pre-formatted text; richer rendering is a Phase-4 concern once a markdown→
-// typst pre-processor is in place.
-//
-// Reads `doc-meta` for an optional running header (title + any `extra` key,
-// e.g. `classification` — see README: "Typst layout context"). No title and
-// no matching extra key means an empty header, same as before this existed.
-#import "/context.typ": doc-meta
+// Default page: flowing A4 prose in the shared minimalist style
+// (`/theme.typ`). Page 1 carries no chrome; from page 2 a thin footer shows
+// the title and `N / M`, plus a header when the brand has a logo or the
+// frontmatter a `classification`.
+#import "/theme.typ": page-chrome, prose
 
-#let layout(body) = [
-  #set page(
-    margin: 2cm,
-    header: if doc-meta.title != "" or "classification" in doc-meta [
-      #set text(size: 9pt, fill: luma(120))
-      #grid(
-        columns: (1fr, 1fr),
-        align(left)[#doc-meta.title],
-        align(right)[#doc-meta.at("classification", default: "")],
-      )
-    ],
-  )
-  #set text(font: "New Computer Modern", size: 11pt)
-  #eval(body, mode: "markup")
-]
+#let layout(body) = page-chrome(prose(eval(body, mode: "markup")))

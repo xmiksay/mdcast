@@ -1,24 +1,10 @@
-// Default slide layout for touying-style presentations. v1 lays out body as
-// raw markdown; richer rendering arrives with the md→typst pre-processor.
-//
-// Reads `doc-meta` for an optional running header (title + any `extra` key,
-// e.g. `classification` — see README: "Typst layout context"). No title and
-// no matching extra key means an empty header, same as before this existed.
-#import "/context.typ": doc-meta
+// Default slide: the shared minimalist style (`/theme.typ`) at slide sizes.
+// From slide 2 a thin footer shows the title and `N / M`.
+#import "/theme.typ": page-chrome, prose
 
-#let layout(body) = [
-  #set page(
-    paper: "presentation-16-9",
-    margin: 1.5cm,
-    header: if doc-meta.title != "" or "classification" in doc-meta [
-      #set text(size: 12pt, fill: luma(120))
-      #grid(
-        columns: (1fr, 1fr),
-        align(left)[#doc-meta.title],
-        align(right)[#doc-meta.at("classification", default: "")],
-      )
-    ],
-  )
-  #set text(font: "New Computer Modern", size: 22pt)
-  #eval(body, mode: "markup")
-]
+#let layout(body) = page-chrome(
+  paper: "presentation-16-9",
+  margin: (x: 20mm, top: 22mm, bottom: 18mm),
+  size: 9pt,
+  prose(size: 17pt, eval(body, mode: "markup")),
+)

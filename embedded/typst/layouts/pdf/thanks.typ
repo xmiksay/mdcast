@@ -1,11 +1,7 @@
-// Closing page: large centred message.
+// Closing page: the page's own content, centred and large. No page chrome.
+#import "/theme.typ": bare-page, prose
 
-#let layout(body) = [
-  #set page(margin: (top: 8cm, bottom: 4cm, x: 3cm))
-  #set text(font: "New Computer Modern")
-  #align(center)[
-    #text(size: 24pt, weight: "bold")[Thank you]
-    #v(1cm)
-    #text(size: 14pt)[#eval(body, mode: "markup")]
-  ]
-]
+#let layout(body) = bare-page(margin: 30mm, align(center + horizon, prose(
+  size: 16pt,
+  eval(body, mode: "markup"),
+)))

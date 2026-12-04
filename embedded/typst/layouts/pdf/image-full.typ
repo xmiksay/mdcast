@@ -1,8 +1,8 @@
-// Full-bleed image page. v1 renders body as raw markdown; the image-resolution
-// step that turns ![alt](key) into an actual `image()` lookup against the
-// AssetProvider lands with the Mermaid/diagram pre-processor in Phase 4.
+// Full-page image: no margin, no chrome, the image fitted to the page.
+#import "/theme.typ": bare-page, prose
 
-#let layout(body) = [
-  #set page(margin: 0cm)
-  #eval(body, mode: "markup")
-]
+#let layout(body) = bare-page(margin: 0pt, prose({
+  set image(width: 100%, height: 100%, fit: "contain")
+  show image: it => place(center + horizon, it)
+  eval(body, mode: "markup")
+}))

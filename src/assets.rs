@@ -38,15 +38,55 @@ struct Embedded;
 #[derive(Debug, Default, Clone, Copy)]
 pub struct EmbeddedAssets;
 
+/// Prefix of the bundled font faces (issue #121). They are compiled into the
+/// binary with the rest of `embedded/` but are *not* served through
+/// [`EmbeddedAssets`]: the typst compilers read them directly via
+/// [`bundled_fonts`], so a caller's own `fonts/...` keys never resolve to
+/// them by accident and a template's sibling discovery never drags them in.
+const BUNDLED_FONT_PREFIX: &str = "fonts/";
+
+/// The font faces under `embedded/fonts/` (Source Sans 3, Source Code Pro),
+/// as `(key, bytes)` sorted by key. Registered with every typst compile
+/// *after* the render's declared fonts, so a brand font still wins an
+/// exact-family tie. Built once per process.
+#[cfg(feature = "typst")]
+pub(crate) fn bundled_fonts() -> &'static [(String, Bytes)] {
+    use std::borrow::Cow;
+    use std::sync::OnceLock;
+
+    static FONTS: OnceLock<Vec<(String, Bytes)>> = OnceLock::new();
+    FONTS.get_or_init(|| {
+        let mut keys: Vec<String> = Embedded::iter()
+            .filter(|k| k.starts_with(BUNDLED_FONT_PREFIX))
+            .filter(|k| k.ends_with(".otf") || k.ends_with(".ttf"))
+            .map(Cow::into_owned)
+            .collect();
+        keys.sort();
+        keys.into_iter()
+            .filter_map(|key| {
+                let data = match Embedded::get(&key)?.data {
+                    Cow::Borrowed(b) => Bytes::from_static(b),
+                    Cow::Owned(v) => Bytes::from(v),
+                };
+                Some((key, data))
+            })
+            .collect()
+    })
+}
+
 impl AssetProvider for EmbeddedAssets {
     fn get<'a>(&'a self, key: &'a str) -> BoxFuture<'a, Result<Option<Bytes>>> {
-        let result = Embedded::get(key).map(|f| Bytes::copy_from_slice(&f.data));
+        let result = if key.starts_with(BUNDLED_FONT_PREFIX) {
+            None
+        } else {
+            Embedded::get(key).map(|f| Bytes::copy_from_slice(&f.data))
+        };
         Box::pin(async move { Ok(result) })
     }
 
     fn list<'a>(&'a self, prefix: &'a str) -> BoxFuture<'a, Result<Vec<String>>> {
         let result: Vec<String> = Embedded::iter()
-            .filter(|p| p.starts_with(prefix))
+            .filter(|p| p.starts_with(prefix) && !p.starts_with(BUNDLED_FONT_PREFIX))
             .map(|p| p.into_owned())
             .collect();
         Box::pin(async move { Ok(result) })
@@ -295,5 +335,36 @@ mod tests {
             Some(PathBuf::from("/base/b"))
         );
         assert_eq!(layered.path("c").await.unwrap(), None);
+    }
+
+    #[tokio::test]
+    async fn embedded_assets_hide_the_bundled_fonts() {
+        let key = "fonts/source-sans-3/SourceSans3-Regular.otf";
+        assert!(EmbeddedAssets.get(key).await.unwrap().is_none());
+        assert!(
+            EmbeddedAssets
+                .list("")
+                .await
+                .unwrap()
+                .iter()
+                .all(|k| !k.starts_with("fonts/"))
+        );
+        assert!(
+            EmbeddedAssets
+                .get("typst/layouts/pdf/content.typ")
+                .await
+                .unwrap()
+                .is_some()
+        );
+    }
+
+    #[cfg(feature = "typst")]
+    #[test]
+    fn bundled_fonts_are_the_eight_vendored_faces() {
+        let keys: Vec<&str> = bundled_fonts().iter().map(|(k, _)| k.as_str()).collect();
+        assert_eq!(keys.len(), 8, "{keys:?}");
+        assert!(keys.contains(&"fonts/source-sans-3/SourceSans3-Semibold.otf"));
+        assert!(keys.contains(&"fonts/source-code-pro/SourceCodePro-Bold.otf"));
+        assert!(bundled_fonts().iter().all(|(_, b)| b.starts_with(b"OTTO")));
     }
 }
