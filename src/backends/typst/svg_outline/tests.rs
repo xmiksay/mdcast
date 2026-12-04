@@ -1,8 +1,9 @@
 use super::font_db::{
-    DEFAULT_FAMILY, MONOSPACE_FAMILY, SANS_SERIF_FAMILY, bundled_font_db, family_name,
+    DEFAULT_FAMILY, MONOSPACE_FAMILY, SERIF_FAMILY, bundled_font_db, family_name,
 };
 use super::*;
 use crate::backends::typst::compiler::{CompileFormat, CompileInputs, TypstCompiler};
+use crate::backends::typst::test_support::{BRAND_FACE_PS_NAME, brand_source_sans};
 use usvg::fontdb;
 
 /// The shape of the production trigger: mermaid-style labels mixing Latin
@@ -237,7 +238,13 @@ fn brand_font() -> (Vec<u8>, String) {
         .map(<[u8]>::to_vec)
         .find_map(|f| {
             let family = family_name(&f)?;
-            (family != DEFAULT_FAMILY && family != MONOSPACE_FAMILY).then_some((f, family))
+            let bundled = [
+                DEFAULT_FAMILY,
+                SERIF_FAMILY,
+                MONOSPACE_FAMILY,
+                "DejaVu Sans Mono",
+            ];
+            (!bundled.contains(&family.as_str())).then_some((f, family))
         })
         .expect("a non-default bundled family")
 }
@@ -252,18 +259,42 @@ fn mdcast_bundled_faces_are_in_the_outline_db() {
             "{family} missing"
         );
     }
-    assert_eq!(
-        db.family_name(&fontdb::Family::SansSerif),
-        SANS_SERIF_FAMILY
-    );
+    assert_eq!(db.family_name(&fontdb::Family::SansSerif), DEFAULT_FAMILY);
+    assert_eq!(db.family_name(&fontdb::Family::Serif), SERIF_FAMILY);
+    assert_eq!(db.family_name(&fontdb::Family::Monospace), MONOSPACE_FAMILY);
+}
+
+#[test]
+fn a_declared_font_beats_the_bundled_face_of_the_same_family() {
+    let brand = brand_source_sans();
+    let fonts = font_db(&[brand.as_slice()]);
+    let id = fonts
+        .db
+        .query(&fontdb::Query {
+            families: &[fontdb::Family::Name("Source Sans 3")],
+            ..Default::default()
+        })
+        .expect("a Source Sans 3 face");
+    let face = fonts.db.face(id).expect("face");
+    assert_eq!(face.post_script_name, BRAND_FACE_PS_NAME);
 }
 
 #[test]
 fn declared_fonts_are_added_to_the_bundled_set() {
     let bundled = bundled_font_db().len();
-    let (extra, _) = brand_font();
+    let (extra, family) = brand_font();
     assert_eq!(font_db(&[]).db.len(), bundled);
-    assert!(font_db(&[extra.as_slice()]).db.len() > bundled);
+    // The declared face replaces every bundled face of its family.
+    let db = font_db(&[extra.as_slice()]).db;
+    let of_family = db
+        .faces()
+        .filter(|f| f.families.iter().any(|(n, _)| *n == family))
+        .count();
+    assert_eq!(of_family, 1);
+    assert!(
+        db.faces()
+            .any(|f| f.families.iter().any(|(n, _)| n == DEFAULT_FAMILY))
+    );
 }
 
 #[test]

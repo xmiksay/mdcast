@@ -123,3 +123,32 @@ fn lib_error(
         other => anyhow::anyhow!(other.to_string()),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::backends::typst::test_support::{BRAND_FACE_PS_NAME, brand_source_sans};
+
+    fn contains(haystack: &[u8], needle: &str) -> bool {
+        haystack
+            .windows(needle.len())
+            .any(|w| w == needle.as_bytes())
+    }
+
+    #[test]
+    fn a_declared_font_beats_the_bundled_face_of_the_same_family() {
+        let pdf = compile(CompileInputs {
+            main: "main.typ".into(),
+            sources: vec![(
+                "main.typ".into(),
+                "#set text(font: \"Source Sans 3\", fallback: false)\nHello".into(),
+            )],
+            files: Vec::new(),
+            fonts: vec![brand_source_sans()],
+            format: CompileFormat::Pdf,
+        })
+        .unwrap();
+        assert!(contains(&pdf, BRAND_FACE_PS_NAME), "brand face not used");
+        assert!(!contains(&pdf, "SourceSans3-Regular"), "bundled face used");
+    }
+}

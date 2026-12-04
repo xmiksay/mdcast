@@ -121,6 +121,30 @@ async fn real_binary_sees_the_bundled_fonts() {
 }
 
 #[tokio::test]
+async fn real_binary_prefers_a_declared_font_over_the_bundled_face() {
+    use crate::backends::typst::test_support::{BRAND_FACE_PS_NAME, brand_source_sans};
+
+    let _guard = typst_process_lock().lock().await;
+    let Some(bin) = typst_on_path() else {
+        eprintln!("skipping: no `typst` binary on PATH");
+        return;
+    };
+    let cli = CliCompiler::new(bin, Duration::from_secs(20));
+    let src = "#set text(font: \"Source Sans 3\", fallback: false)\nHello";
+    let mut inputs = inputs("main.typ", vec![("main.typ", src)], CompileFormat::Pdf);
+    inputs.fonts = vec![brand_source_sans()];
+
+    let bytes = cli.compile(inputs).await.unwrap();
+
+    let contains = |needle: &[u8]| bytes.windows(needle.len()).any(|w| w == needle);
+    assert!(
+        contains(BRAND_FACE_PS_NAME.as_bytes()),
+        "brand face not used"
+    );
+    assert!(!contains(b"SourceSans3-Regular"), "bundled face used");
+}
+
+#[tokio::test]
 async fn real_binary_compiles_html_without_the_typst_html_cargo_feature() {
     let _guard = typst_process_lock().lock().await;
     let Some(bin) = typst_on_path() else {

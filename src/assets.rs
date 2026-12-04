@@ -360,9 +360,9 @@ mod tests {
 
     #[cfg(feature = "typst")]
     #[test]
-    fn bundled_fonts_are_the_six_vendored_faces() {
+    fn bundled_fonts_are_the_eight_vendored_faces() {
         let keys: Vec<&str> = bundled_fonts().iter().map(|(k, _)| k.as_str()).collect();
-        assert_eq!(keys.len(), 6, "{keys:?}");
+        assert_eq!(keys.len(), 8, "{keys:?}");
         assert!(keys.contains(&"fonts/source-sans-3/SourceSans3-Semibold.otf"));
         assert!(keys.contains(&"fonts/source-code-pro/SourceCodePro-Bold.otf"));
         assert!(bundled_fonts().iter().all(|(_, b)| b.starts_with(b"OTTO")));
